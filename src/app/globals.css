@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+/* Placeholder palette. The real design system arrives with the Genie web app. */
+:root {
+  --night: #140f24;
+  --lamp: #f5b544;
+  --smoke: #e9e4f5;
+}
+
+body {
+  background: var(--night);
+  color: var(--smoke);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
