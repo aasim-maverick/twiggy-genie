@@ -4,3 +4,4 @@ export * from "./geo";
 export * from "./eta";
 export * from "./hours";
 export * from "./sanitize";
+export * from "./localities";

@@ -16,4 +16,9 @@ export const config = {
 
   /** Folder holding the generated SQL migrations. */
   migrationsDir: () => path.join(process.cwd(), "drizzle"),
+
+  isProduction: () => process.env.NODE_ENV === "production",
+
+  /** Escape hatch for load tests and local eval runs. Never set in production. */
+  rateLimitDisabled: () => process.env.RATE_LIMIT_DISABLED === "1",
 };

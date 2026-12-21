@@ -1,0 +1,87 @@
+import { OpenAPIHono } from "@hono/zod-openapi";
+import { Scalar } from "@scalar/hono-api-reference";
+import { secureHeaders } from "hono/secure-headers";
+import { badRequest } from "@/services/errors";
+import type { ApiDeps, ApiEnv } from "./context";
+import { errorResponse, sameOriginForCookies, sessionCookieName } from "./http";
+import { authRoutes } from "./routes/auth";
+import { evalRoutes } from "./routes/eval";
+import { meRoutes } from "./routes/me";
+import { metaRoutes } from "./routes/meta";
+
+/**
+ * Builds the Twiggy Commerce API: a plain Hono app that speaks the Web
+ * Request/Response standard. Next.js mounts it under /api, tests call
+ * `app.request(...)` directly, and it could be served by any other runtime.
+ *
+ * Everything it needs arrives through `deps`, which is what makes it testable.
+ */
+export function createApi(deps: ApiDeps) {
+  const app = new OpenAPIHono<ApiEnv>({
+    // Every schema validation failure, on any route, comes out in our error shape.
+    defaultHook: (result) => {
+      if (!result.success) {
+        const issues = result.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
+        const first = issues[0];
+        throw badRequest("VALIDATION_ERROR", first ? `${first.path || "body"}: ${first.message}` : "Invalid request.", {
+          issues,
+        });
+      }
+    },
+  }).basePath("/api");
+
+  app.onError((err, c) => errorResponse(c, err));
+  app.notFound((c) =>
+    c.json({ error: { code: "NOT_FOUND", message: `No route for ${c.req.method} ${c.req.path}` } }, 404),
+  );
+
+  app.use("*", async (c, next) => {
+    c.set("db", await deps.db());
+    c.set("now", deps.now?.() ?? new Date());
+    await next();
+  });
+  app.use("*", secureHeaders({ xFrameOptions: "DENY", referrerPolicy: "no-referrer" }));
+  app.use("*", sameOriginForCookies);
+
+  app.route("/", metaRoutes);
+  app.route("/", authRoutes);
+  app.route("/", meRoutes);
+  app.route("/", evalRoutes);
+
+  app.openAPIRegistry.registerComponent("securitySchemes", "bearerAuth", {
+    type: "http",
+    scheme: "bearer",
+    description: "A personal access token (twg_pat_...) or an eval token (twg_eval_...).",
+  });
+  app.openAPIRegistry.registerComponent("securitySchemes", "cookieAuth", {
+    type: "apiKey",
+    in: "cookie",
+    name: sessionCookieName(),
+    description: "Browser session, set by /api/auth/login.",
+  });
+
+  app.doc31("/openapi.json", {
+    openapi: "3.1.0",
+    info: {
+      title: "Twiggy Commerce API",
+      version: "0.2.0",
+      description:
+        "Restaurants, menus, carts and orders for Twiggy, the food delivery app behind Genie. " +
+        "The same service layer powers the MCP server at /mcp.",
+    },
+    tags: [
+      { name: "Auth", description: "Sign up, log in, log out." },
+      { name: "Profile", description: "Address, diet, allergens and default budget." },
+      { name: "Access tokens", description: "Bearer tokens for MCP clients." },
+      { name: "Eval", description: "Test tokens for automated evaluation." },
+      { name: "Meta" },
+    ],
+  });
+
+  // Interactive API reference.
+  app.get("/docs", Scalar({ url: "/api/openapi.json", pageTitle: "Twiggy Commerce API" }));
+
+  return app;
+}
+
+export type Api = ReturnType<typeof createApi>;
