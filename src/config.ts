@@ -17,8 +17,31 @@ export const config = {
   /** Folder holding the generated SQL migrations. */
   migrationsDir: () => path.join(process.cwd(), "drizzle"),
 
+  /**
+   * How much faster than real time the order simulator runs. At 10, one
+   * simulated minute takes six seconds, so a 40-minute delivery completes in 4.
+   */
+  simSpeed: () => positiveNumber(process.env.SIM_SPEED, 10),
+
+  /** How long a confirmation id from preview_order stays valid. */
+  confirmationTtlSeconds: () => positiveNumber(process.env.CONFIRMATION_TTL_SECONDS, 600),
+
+  /**
+   * Off by default: the dataset's is_open flag alone decides whether a
+   * restaurant takes orders. Turn on to also enforce open_hours against IST.
+   */
+  enforceOpenHours: () => process.env.ENFORCE_OPEN_HOURS === "1",
+
+  /** Seconds the in-memory copy of the (static) catalogue is reused before re-reading the database. */
+  catalogueCacheSeconds: () => positiveNumber(process.env.CATALOGUE_CACHE_SECONDS, 60),
+
   isProduction: () => process.env.NODE_ENV === "production",
 
   /** Escape hatch for load tests and local eval runs. Never set in production. */
   rateLimitDisabled: () => process.env.RATE_LIMIT_DISABLED === "1",
 };
+
+function positiveNumber(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return raw != null && raw.trim() !== "" && Number.isFinite(n) && n > 0 ? n : fallback;
+}

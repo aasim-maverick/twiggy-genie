@@ -5,9 +5,12 @@ import { badRequest } from "@/services/errors";
 import type { ApiDeps, ApiEnv } from "./context";
 import { errorResponse, sameOriginForCookies, sessionCookieName } from "./http";
 import { authRoutes } from "./routes/auth";
+import { cartRoutes } from "./routes/cart";
+import { catalogueRoutes } from "./routes/catalogue";
 import { evalRoutes } from "./routes/eval";
 import { meRoutes } from "./routes/me";
 import { metaRoutes } from "./routes/meta";
+import { orderRoutes } from "./routes/orders";
 
 /**
  * Builds the Twiggy Commerce API: a plain Hono app that speaks the Web
@@ -47,6 +50,9 @@ export function createApi(deps: ApiDeps) {
   app.route("/", authRoutes);
   app.route("/", meRoutes);
   app.route("/", evalRoutes);
+  app.route("/", catalogueRoutes);
+  app.route("/", cartRoutes);
+  app.route("/", orderRoutes);
 
   app.openAPIRegistry.registerComponent("securitySchemes", "bearerAuth", {
     type: "http",
@@ -64,7 +70,7 @@ export function createApi(deps: ApiDeps) {
     openapi: "3.1.0",
     info: {
       title: "Twiggy Commerce API",
-      version: "0.2.0",
+      version: "0.3.0",
       description:
         "Restaurants, menus, carts and orders for Twiggy, the food delivery app behind Genie. " +
         "The same service layer powers the MCP server at /mcp.",
@@ -74,6 +80,12 @@ export function createApi(deps: ApiDeps) {
       { name: "Profile", description: "Address, diet, allergens and default budget." },
       { name: "Access tokens", description: "Bearer tokens for MCP clients." },
       { name: "Eval", description: "Test tokens for automated evaluation." },
+      {
+        name: "Catalogue",
+        description: "Search restaurants and read menus. Results are filtered for the signed-in user.",
+      },
+      { name: "Cart", description: "One cart per user, one restaurant per cart. Guardrails are enforced here." },
+      { name: "Orders", description: "Preview, confirm, place, track and cancel." },
       { name: "Meta" },
     ],
   });

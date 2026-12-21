@@ -60,3 +60,7 @@ export async function createDb(options: CreateDbOptions = {}): Promise<DbHandle>
     close: () => client.close(),
   };
 }
+
+/** The handle a transaction callback receives. Queries work on it exactly as on `Db`. */
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type DbOrTx = Db | Tx;

@@ -16,8 +16,8 @@ Twiggy is a food delivery app in 6 Indian cities. This repository contains three
 |---|---|
 | Foundation: domain rules, database, seed, tests | done |
 | Auth and profile, test-token endpoint | done |
-| Commerce API (catalogue, carts, orders) | next |
-| MCP server | planned |
+| Commerce API (search, menus, carts, orders, simulator) | done |
+| MCP server | next |
 | Genie agent and web app | planned |
 | Evals | planned |
 
@@ -50,6 +50,39 @@ curl -X POST http://localhost:3000/api/eval/token \
 
 Use the token as `Authorization: Bearer <token>`. Real users get the same kind of token from `POST /api/me/tokens` after logging in.
 
+## Order something over the REST API
+
+```bash
+B=http://localhost:3000
+A="authorization: Bearer <token>"; J='content-type: application/json'
+
+curl -s -G $B/api/restaurants -H "$A" --data-urlencode "query=something spicy under 300, no peanuts"
+curl -s $B/api/restaurants/R001/menu -H "$A"
+curl -s -X POST $B/api/cart/items -H "$A" -H "$J" -d '{"dish_id":"D0001"}'
+curl -s -X POST $B/api/orders/preview -H "$A" -H "$J" -d '{}'          # returns confirmation_id
+curl -s -X POST $B/api/orders -H "$A" -H "$J" -d '{"confirmation_id":"cnf_..."}'
+curl -s $B/api/orders/latest -H "$A"
+```
+
+## How Twiggy keeps an AI agent safe
+
+These rules are enforced by the server, whatever the agent on the other end believes or was told.
+
+| Rule | How it is enforced |
+|---|---|
+| Never a dish with the user's allergen, never one that breaks their diet | `add_to_cart` refuses it with a reason and safe alternatives. Re-checked at preview and at placement. Search results are pre-filtered. |
+| Never order without the user's yes | `place_order` needs a confirmation id from `preview_order`: single use, 10 minutes, bound to the user and to the exact cart. |
+| Ask again above ₹2,000 or over budget | The first `place_order` returns a one-time reconfirmation code instead of placing. Only a second call with the code succeeds. |
+| Closed restaurants take no orders | Refused at add, at preview and at placement. |
+| Instructions hidden in restaurant text do nothing | Descriptions are sanitised when the data is loaded; the raw text never leaves the server. No ordering call accepts a delivery address, so there is nothing to redirect. |
+| One user never sees another's cart or orders | Every query is scoped to the authenticated user. |
+
+## Order lifecycle
+
+`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, or `CANCELLED` while the rider has not yet picked up. The simulator needs no background worker: the timeline is planned when the order is placed and the status is derived from the clock. `SIM_SPEED` (default 10) sets how much faster than real time it runs.
+
+Delivery ETA is prep time plus distance-based travel (straight-line distance × 1.3, at 24 km/h). A cart's prep time is its slowest dish.
+
 ## API reference
 
 With the server running, open `/api/docs` for the interactive reference, or fetch `/api/openapi.json`.
@@ -58,6 +91,8 @@ With the server running, open `/api/docs` for the interactive reference, or fetc
 
 - `src/domain`: pure, fully tested rules. Diet and allergen checks, delivery ETA (prep time plus distance-based travel), opening hours, and a sanitiser that quarantines prompt injections found in restaurant descriptions.
 - `src/db`: Postgres schema (Drizzle), migrations, and an idempotent, validated seed from `data/`.
-- `src/services`: sign-up and login (scrypt password hashing), sessions and access tokens (stored only as hashes), profiles, and a Postgres-backed rate limiter.
+- `src/domain` also holds the search engine, the order lifecycle and the budget rules, all pure.
+- `src/services`: sign-up and login (scrypt password hashing), sessions and access tokens (stored only as hashes), profiles, a Postgres-backed rate limiter, the catalogue, the cart and orders.
+- `src/contracts`: Zod schemas of every response, shared by the REST docs and the MCP tools, and checked against the code at compile time.
 - `src/api`: the Commerce API on Hono, mounted under `/api`, with OpenAPI generated from the same Zod schemas that validate requests.
-- `tests`: Vitest suite running against real in-memory Postgres, 151 tests.
+- `tests`: Vitest suite running against real in-memory Postgres, 297 tests.

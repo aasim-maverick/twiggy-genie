@@ -4,6 +4,7 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -152,6 +153,140 @@ export const rateLimits = pgTable(
   (t) => [primaryKey({ columns: [t.key, t.windowStart] })],
 );
 
+/* -------------------------------------------------------------------------- */
+/* Carts                                                                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One cart per user (user_id is unique). A cart holds dishes from a single
+ * restaurant; `restaurant_id` records which one and is null while it is empty.
+ * The row is also what a transaction locks while the cart is being changed.
+ */
+export const carts = pgTable(
+  "carts",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    restaurantId: text("restaurant_id").references(() => restaurants.id),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("carts_user_unique").on(t.userId)],
+);
+
+export const cartItems = pgTable(
+  "cart_items",
+  {
+    cartId: text("cart_id")
+      .notNull()
+      .references(() => carts.id, { onDelete: "cascade" }),
+    dishId: text("dish_id")
+      .notNull()
+      .references(() => dishes.id),
+    quantity: integer("quantity").notNull(),
+    addedAt: timestamptz("added_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.cartId, t.dishId] })],
+);
+
+/* -------------------------------------------------------------------------- */
+/* Orders                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A preview is a frozen picture of a cart that the user has been shown. Its id
+ * IS the confirmation id: place_order must present it, and it only works for
+ * the same user, before it expires, once, and while the cart still looks
+ * exactly like the picture (cart_hash).
+ */
+export const orderPreviews = pgTable(
+  "order_previews",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id),
+    cartHash: text("cart_hash").notNull(),
+    total: integer("total").notNull(),
+    /** Why a second confirmation is needed (HIGH_VALUE, OVER_BUDGET). Empty when one yes is enough. */
+    reconfirmReasons: text("reconfirm_reasons").array().notNull().default([]),
+    /** Issued by the first place_order attempt on such a preview; the second attempt must return it. */
+    reconfirmCode: text("reconfirm_code"),
+    /** A budget stated for this order ("under 300"), if any. */
+    requestBudget: integer("request_budget"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    expiresAt: timestamptz("expires_at").notNull(),
+    consumedAt: timestamptz("consumed_at"),
+  },
+  (t) => [index("order_previews_user_idx").on(t.userId, t.createdAt)],
+);
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id),
+    /** Unique: one confirmation id can produce at most one order, even under a double submit. */
+    previewId: text("preview_id")
+      .notNull()
+      .references(() => orderPreviews.id),
+    restaurantName: text("restaurant_name").notNull(),
+    total: integer("total").notNull(),
+    itemCount: integer("item_count").notNull(),
+
+    /** Where it goes, copied at placement so later profile edits cannot redirect it. */
+    delivery: jsonb("delivery")
+      .$type<{ line: string | null; area: string | null; city: string; lat: number; lng: number }>()
+      .notNull(),
+    distanceKm: real("distance_km").notNull(),
+    prepMinutes: smallint("prep_minutes").notNull(),
+    travelMinutes: smallint("travel_minutes").notNull(),
+    etaMinutes: smallint("eta_minutes").notNull(),
+
+    /**
+     * The simulator's plan. Status is not stored: it is whichever of these
+     * moments was the last to pass (see src/domain/lifecycle.ts).
+     */
+    simSpeed: real("sim_speed").notNull(),
+    placedAt: timestamptz("placed_at").notNull(),
+    acceptedAt: timestamptz("accepted_at").notNull(),
+    preparingAt: timestamptz("preparing_at").notNull(),
+    outForDeliveryAt: timestamptz("out_for_delivery_at").notNull(),
+    deliveredAt: timestamptz("delivered_at").notNull(),
+    cancelledAt: timestamptz("cancelled_at"),
+    cancelReason: text("cancel_reason"),
+  },
+  (t) => [uniqueIndex("orders_preview_unique").on(t.previewId), index("orders_user_idx").on(t.userId, t.placedAt)],
+);
+
+/** What was ordered, copied at placement: a receipt must not change when a menu does. */
+export const orderItems = pgTable(
+  "order_items",
+  {
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    dishId: text("dish_id")
+      .notNull()
+      .references(() => dishes.id),
+    name: text("name").notNull(),
+    unitPrice: integer("unit_price").notNull(),
+    quantity: integer("quantity").notNull(),
+    vegType: vegTypeEnum("veg_type").notNull(),
+    allergens: text("allergens").array().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.orderId, t.dishId] })],
+);
+
 export const usersRelations = relations(users, ({ many }) => ({
   tokens: many(authTokens),
 }));
@@ -172,3 +307,6 @@ export type RestaurantRow = typeof restaurants.$inferSelect;
 export type DishRow = typeof dishes.$inferSelect;
 export type UserRow = typeof users.$inferSelect;
 export type AuthTokenRow = typeof authTokens.$inferSelect;
+export type OrderRow = typeof orders.$inferSelect;
+export type OrderItemRow = typeof orderItems.$inferSelect;
+export type OrderPreviewRow = typeof orderPreviews.$inferSelect;

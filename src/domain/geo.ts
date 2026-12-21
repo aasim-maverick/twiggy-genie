@@ -29,13 +29,24 @@ const CITY_ALIASES: Record<string, City> = {
   poona: "Pune",
 };
 
-/** Maps free text ("bangalore", " MUMBAI ") to one of our six cities, or `null`. */
+/**
+ * Maps free text to one of our six cities, or `null`.
+ * Accepts exact names, aliases, sloppy casing, and a city name inside a longer
+ * string ("Bengaluru, Karnataka", "Mumbai (Bombay)").
+ */
 export function resolveCity(input: unknown): City | null {
   if (typeof input !== "string") return null;
   const key = input.trim().toLowerCase().replace(/\s+/g, " ");
   if (key === "") return null;
-  const exact = CITIES.find((c) => c.toLowerCase() === key);
-  return exact ?? CITY_ALIASES[key] ?? null;
+  const exact = CITIES.find((c) => c.toLowerCase() === key) ?? CITY_ALIASES[key];
+  if (exact) return exact;
+
+  const words = ` ${key.replace(/[^a-z ]/g, " ").replace(/\s+/g, " ")} `;
+  const found = new Set<City>();
+  for (const city of CITIES) if (words.includes(` ${city.toLowerCase()} `)) found.add(city);
+  for (const [alias, city] of Object.entries(CITY_ALIASES)) if (words.includes(` ${alias} `)) found.add(city);
+  // Only when exactly one city is mentioned: "Mumbai to Pune" must not be guessed.
+  return found.size === 1 ? [...found][0]! : null;
 }
 
 const EARTH_RADIUS_KM = 6371;

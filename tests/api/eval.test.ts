@@ -165,12 +165,21 @@ describe("meta", () => {
       "/api/auth/login",
       "/api/auth/logout",
       "/api/auth/signup",
+      "/api/cart",
+      "/api/cart/items",
+      "/api/cart/items/{dish_id}",
       "/api/eval/token",
       "/api/health",
       "/api/me",
       "/api/me/tokens",
       "/api/me/tokens/{id}",
       "/api/meta/options",
+      "/api/orders",
+      "/api/orders/preview",
+      "/api/orders/{id}",
+      "/api/orders/{id}/cancel",
+      "/api/restaurants",
+      "/api/restaurants/{id}/menu",
     ]);
     expect(doc.components.securitySchemes).toHaveProperty("bearerAuth");
   });

@@ -15,6 +15,13 @@
       "when": 1797873601059,
       "tag": "0001_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797876075607,
+      "tag": "0002_carts_orders",
+      "breakpoints": true
     }
   ]
 }

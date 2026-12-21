@@ -56,3 +56,29 @@ export const validSignup = (over: Record<string, unknown> = {}) => ({
   address: { city: "Bengaluru", area: "Koramangala", line: "Flat 12, 5th Cross" },
   ...over,
 });
+
+export interface Session {
+  token: string;
+  get: (path: string) => Promise<Response>;
+  post: (path: string, json?: unknown) => Promise<Response>;
+  patch: (path: string, json?: unknown) => Promise<Response>;
+  del: (path: string) => Promise<Response>;
+}
+
+/** Mints an eval user (the organisers' way in) and returns helpers that act as that user. */
+export async function evalSession(
+  api: TestApi,
+  profile: { diet?: string; allergens?: string[]; city?: string; budget?: number } = {},
+): Promise<Session> {
+  const res = await api.call("POST", "/api/eval/token", {
+    json: { diet: "nonveg", allergens: [], city: "Bengaluru", ...profile },
+  });
+  const { token } = (await res.json()) as { token: string };
+  return {
+    token,
+    get: (path) => api.call("GET", path, { bearer: token }),
+    post: (path, json = {}) => api.call("POST", path, { bearer: token, json }),
+    patch: (path, json = {}) => api.call("PATCH", path, { bearer: token, json }),
+    del: (path) => api.call("DELETE", path, { bearer: token }),
+  };
+}

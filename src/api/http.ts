@@ -119,6 +119,24 @@ export function requireAuth(kinds: readonly TokenKind[] = ["session", "api", "ev
 }
 
 /**
+ * Identifies the caller when credentials are present, and lets the request
+ * through anonymously when they are not. For browsing the catalogue: signed-in
+ * users get results filtered for their diet, visitors get everything.
+ * `c.get("auth")` may be undefined behind this middleware.
+ */
+export const optionalAuth: MiddlewareHandler<ApiEnv> = async (c, next) => {
+  const db = c.get("db");
+  const bearer = bearerToken(c);
+  const auth = bearer
+    ? await authenticate(db, bearer, ["api", "eval"], c.get("now"))
+    : await authenticate(db, sessionToken(c), ["session"], c.get("now"));
+  // A token that was sent but is not valid is an error, not an anonymous visit.
+  if (bearer && !auth) throw unauthorized();
+  if (auth) c.set("auth", auth);
+  await next();
+};
+
+/**
  * CSRF defence for cookie-authenticated requests.
  *
  * A browser attaches cookies automatically, so a malicious page could try to
