@@ -1,0 +1,153 @@
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import type { Db } from "@/db/client";
+import { authenticate } from "@/services/auth";
+import { getUser } from "@/services/profile";
+import { AppError } from "@/services/errors";
+import { enforceRateLimit, RATE_LIMITS } from "@/services/rate-limit";
+import { normalizeToolArguments } from "./arguments";
+import { createMcpServer } from "./server";
+
+export interface McpHttpDeps {
+  db: () => Promise<Db>;
+  now?: () => Date;
+}
+
+/**
+ * The remote MCP endpoint (Streamable HTTP), mounted at /mcp.
+ *
+ * Stateless by design: every POST is authenticated on its own, gets a fresh
+ * server instance bound to that user, and is answered with plain JSON. There
+ * is no session to keep in memory, so it behaves the same on one long-lived
+ * process or on a thousand short-lived serverless ones, and a request can be
+ * handled by any instance.
+ */
+
+const CORS: Record<string, string> = {
+  // Any origin may call: access is granted by the bearer token, never by cookies,
+  // so a web page gains nothing here that it could not do with the token anyway.
+  // This is what lets browser-based clients such as MCP Inspector connect.
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers":
+    "Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID",
+  "Access-Control-Expose-Headers": "Mcp-Session-Id, WWW-Authenticate",
+  "Access-Control-Max-Age": "86400",
+};
+
+const MAX_BODY_BYTES = 1024 * 1024;
+
+function rpcError(status: number, code: number, message: string, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify({ jsonrpc: "2.0", error: { code, message }, id: null }), {
+    status,
+    headers: { "Content-Type": "application/json", ...CORS, ...headers },
+  });
+}
+
+function withCors(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(CORS)) headers.set(k, v);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+function bearerOf(request: Request): string | null {
+  const m = /^Bearer\s+(\S+)\s*$/i.exec(request.headers.get("authorization") ?? "");
+  return m ? m[1]! : null;
+}
+
+/** Applies argument forgiveness to every tools/call in the body (a body may be one message or a batch). */
+function normalizeBody(body: unknown): unknown {
+  const fix = (message: unknown) => {
+    if (typeof message !== "object" || message === null) return message;
+    const m = message as { method?: unknown; params?: { name?: unknown; arguments?: unknown } };
+    if (m.method === "tools/call" && m.params && typeof m.params.name === "string") {
+      return { ...m, params: { ...m.params, arguments: normalizeToolArguments(m.params.name, m.params.arguments) } };
+    }
+    return message;
+  };
+  return Array.isArray(body) ? body.map(fix) : fix(body);
+}
+
+export async function handleMcpRequest(request: Request, deps: McpHttpDeps): Promise<Response> {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+
+  if (request.method !== "POST") {
+    // No server-initiated stream and no session to delete: the spec's answer for both is 405.
+    return rpcError(405, -32000, "Method not allowed. This MCP endpoint is stateless: send JSON-RPC with POST.", {
+      Allow: "POST, OPTIONS",
+    });
+  }
+
+  const now = deps.now?.() ?? new Date();
+  const db = await deps.db();
+
+  /* ---- who is calling? Every request, including initialize, must carry a valid token. ---- */
+  const auth = await authenticate(db, bearerOf(request), ["api", "eval"], now);
+  if (!auth) {
+    return rpcError(
+      401,
+      -32001,
+      "Unauthorized. Send 'Authorization: Bearer <token>'. Get a test token from POST /api/eval/token, or create one in your Twiggy account.",
+      {
+        "WWW-Authenticate":
+          'Bearer realm="Twiggy MCP", error="invalid_token", error_description="A valid Twiggy access token is required"',
+      },
+    );
+  }
+
+  try {
+    await enforceRateLimit(db, `mcp:user:${auth.user.id}`, RATE_LIMITS.mcpPerUser, now);
+  } catch (err) {
+    if (err instanceof AppError) {
+      return rpcError(429, -32002, err.message, { "Retry-After": String(err.details?.retry_after_seconds ?? 60) });
+    }
+    throw err;
+  }
+
+  /* ---- read the JSON-RPC body ourselves so tool arguments can be normalised ---- */
+  const text = await request.text();
+  if (text.length > MAX_BODY_BYTES) return rpcError(413, -32600, "Request body too large.");
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return rpcError(400, -32700, "Parse error: the body is not valid JSON.");
+  }
+
+  /* ---- one server per request, bound to this user ---- */
+  const userId = auth.user.id;
+  let user = auth.user;
+  let fresh = true;
+  const server = createMcpServer({
+    db,
+    // The row we just loaded serves the first read; later reads in the same request re-fetch,
+    // so a batch that edits and then reads never sees a stale profile.
+    user: async () => {
+      if (fresh) {
+        fresh = false;
+        return user;
+      }
+      user = await getUser(db, userId);
+      return user;
+    },
+    now: () => deps.now?.() ?? new Date(),
+  });
+
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined, // stateless
+    enableJsonResponse: true, // a plain JSON answer per POST; nothing here needs a stream
+  });
+
+  try {
+    await server.connect(transport);
+    const response = await transport.handleRequest(request, {
+      parsedBody: normalizeBody(body),
+      authInfo: { token: "redacted", clientId: userId, scopes: ["order"] },
+    });
+    return withCors(response);
+  } catch (err) {
+    console.error("[mcp] transport error", err);
+    return rpcError(500, -32603, "Internal error.");
+  } finally {
+    await server.close().catch(() => undefined);
+  }
+}

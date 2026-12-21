@@ -69,4 +69,6 @@ export const RATE_LIMITS = {
   /** Generous: an automated test harness may mint a token per test, in parallel. */
   evalTokenPerIp: { limit: 300, windowSeconds: 60 },
   apiTokenPerUser: { limit: 30, windowSeconds: 60 * 60 },
+  /** Per user on /mcp: far above what an agent needs, low enough to stop a runaway loop. */
+  mcpPerUser: { limit: 600, windowSeconds: 60 },
 } satisfies Record<string, RateLimitRule>;

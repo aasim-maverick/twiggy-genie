@@ -17,7 +17,8 @@ Twiggy is a food delivery app in 6 Indian cities. This repository contains three
 | Foundation: domain rules, database, seed, tests | done |
 | Auth and profile, test-token endpoint | done |
 | Commerce API (search, menus, carts, orders, simulator) | done |
-| MCP server | next |
+| MCP server at `/mcp` | done |
+| Deployment | next |
 | Genie agent and web app | planned |
 | Evals | planned |
 
@@ -49,6 +50,69 @@ curl -X POST http://localhost:3000/api/eval/token \
 - `budget`: default spending limit per order, in rupees.
 
 Use the token as `Authorization: Bearer <token>`. Real users get the same kind of token from `POST /api/me/tokens` after logging in.
+
+## Connect an AI assistant (MCP)
+
+The MCP server is at **`/mcp`**: Streamable HTTP, stateless, authenticated with `Authorization: Bearer <token>` on every request. Use a test token from `POST /api/eval/token` (above) or a personal token from `POST /api/me/tokens`.
+
+**MCP Inspector** (the reference client), browser UI:
+
+```bash
+npx @modelcontextprotocol/inspector@latest
+# Transport: Streamable HTTP   URL: http://localhost:3000/mcp   Authentication: Bearer <token>
+```
+
+or from the command line:
+
+```bash
+I="npx -y @modelcontextprotocol/inspector@latest --cli http://localhost:3000/mcp --transport http"
+$I --header "Authorization: Bearer $TOKEN" --method tools/list
+$I --header "Authorization: Bearer $TOKEN" --method tools/call --tool-name search_restaurants --tool-arg "query=masala dosa"
+$I --header "Authorization: Bearer $TOKEN" --method tools/call --tool-name add_to_cart --tool-arg dish_id=D0001
+$I --header "Authorization: Bearer $TOKEN" --method tools/call --tool-name preview_order
+```
+
+**Claude Code**:
+
+```bash
+claude mcp add --transport http twiggy http://localhost:3000/mcp --header "Authorization: Bearer <token>"
+```
+
+**Cursor** (`.cursor/mcp.json`):
+
+```json
+{ "mcpServers": { "twiggy": { "url": "http://localhost:3000/mcp", "headers": { "Authorization": "Bearer <token>" } } } }
+```
+
+**Claude Desktop** (`claude_desktop_config.json`, through the `mcp-remote` bridge):
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "http://localhost:3000/mcp", "--header", "Authorization: Bearer <token>"]
+    }
+  }
+}
+```
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Find restaurants and dishes by dish, cuisine or restaurant name, with filters for price, rating, delivery ETA, spice and diet. Already limited to what the user may eat. Explains an empty result and offers alternatives. |
+| `get_menu` | A restaurant's full menu, each dish flagged safe or not for the user. |
+| `add_to_cart` | Add a dish. Refuses allergens, diet violations, closed restaurants and other cities, with safe alternatives. |
+| `view_cart` | The cart with total, ETA, budget check and notices. |
+| `preview_order` | Freeze the cart and return a **confirmation id**. Places nothing. |
+| `place_order` | Place the previewed order. **Requires the confirmation id.** Above ₹2,000 or over budget it asks for a second confirmation first. |
+| `track_order` | Status, timeline and time left. Defaults to the latest order. |
+| `cancel_order` | Cancel until the rider has picked up. |
+| `update_cart_item`, `remove_from_cart`, `clear_cart` | Multi-turn edits ("make it two", "swap the paneer"). |
+| `get_profile`, `list_orders` | Read-only context: diet, allergens, budget, address; past orders. |
+
+Every tool has typed input and output schemas. Successful results carry `structuredContent` plus a text summary; refusals come back as `isError` results with a stable code (`ALLERGEN_CONFLICT`, `RESTAURANT_CLOSED`, `INVALID_CONFIRMATION`, `RECONFIRMATION_REQUIRED`...), an explanation and structured details. No tool takes a user id, a delivery address or a price, and no tool can edit the profile.
 
 ## Order something over the REST API
 
@@ -94,5 +158,6 @@ With the server running, open `/api/docs` for the interactive reference, or fetc
 - `src/domain` also holds the search engine, the order lifecycle and the budget rules, all pure.
 - `src/services`: sign-up and login (scrypt password hashing), sessions and access tokens (stored only as hashes), profiles, a Postgres-backed rate limiter, the catalogue, the cart and orders.
 - `src/contracts`: Zod schemas of every response, shared by the REST docs and the MCP tools, and checked against the code at compile time.
+- `src/mcp`: the MCP server. A tool catalogue whose handlers are single calls into the services, a per-user server factory, and the stateless `/mcp` endpoint.
 - `src/api`: the Commerce API on Hono, mounted under `/api`, with OpenAPI generated from the same Zod schemas that validate requests.
-- `tests`: Vitest suite running against real in-memory Postgres, 297 tests.
+- `tests`: Vitest suite running against real in-memory Postgres, 349 tests, including an official MCP client driving `/mcp` end to end.
