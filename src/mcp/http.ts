@@ -5,11 +5,14 @@ import { getUser } from "@/services/profile";
 import { AppError } from "@/services/errors";
 import { enforceRateLimit, RATE_LIMITS } from "@/services/rate-limit";
 import { normalizeToolArguments } from "./arguments";
+import type { WeatherProvider } from "@/services/suggestions";
 import { createMcpServer } from "./server";
 
 export interface McpHttpDeps {
   db: () => Promise<Db>;
   now?: () => Date;
+  /** Tests inject the weather used by get_suggestions. */
+  weather?: WeatherProvider;
 }
 
 /**
@@ -130,6 +133,7 @@ export async function handleMcpRequest(request: Request, deps: McpHttpDeps): Pro
       return user;
     },
     now: () => deps.now?.() ?? new Date(),
+    weather: deps.weather,
   });
 
   const transport = new WebStandardStreamableHTTPServerTransport({

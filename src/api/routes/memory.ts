@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { NoteEnvelopeSchema, PreferencesSchema, ReorderSchema } from "@/contracts/schemas";
+import { NoteEnvelopeSchema, PreferencesSchema, ReorderSchema, SuggestionsSchema } from "@/contracts/schemas";
 import { forgetNote, getPreferences, rememberNote, reorder } from "@/services/memory";
+import { getSuggestions } from "@/services/suggestions";
 import type { ApiEnv } from "../context";
 import { requireAuth } from "../http";
 import { errorJson } from "../schemas";
@@ -90,13 +91,34 @@ const reorderRoute = createRoute({
   },
 });
 
+const suggestions = createRoute({
+  method: "get",
+  path: "/suggestions",
+  tags: ["Memory"],
+  summary: "What is good to order right now",
+  description:
+    "Ideas chosen by the time of day in India and the current weather in the user's city, each filled with dishes this user can " +
+    "order now (already checked against diet, allergens and budget). Weather comes from Open-Meteo for the city centre; the " +
+    "user's address is never sent anywhere. If the weather cannot be fetched, the ideas use the time of day alone.",
+  security: auth,
+  responses: {
+    200: { description: "Suggestions.", content: json(SuggestionsSchema) },
+    401: errorJson("Not signed in."),
+  },
+});
+
 export const memoryRoutes = new OpenAPIHono<ApiEnv>();
+memoryRoutes.use("/suggestions", requireAuth());
 memoryRoutes.use("/me/preferences", requireAuth());
 memoryRoutes.use("/me/preferences/*", requireAuth());
 memoryRoutes.use("/cart/reorder", requireAuth());
 
 memoryRoutes.openapi(getPrefs, async (c) =>
   c.json(await getPreferences(c.get("db"), c.get("auth").user, c.get("now")), 200),
+);
+
+memoryRoutes.openapi(suggestions, async (c) =>
+  c.json(await getSuggestions(c.get("db"), c.get("auth").user, c.get("now"), c.get("weather")), 200),
 );
 
 memoryRoutes.openapi(addNote, async (c) => {

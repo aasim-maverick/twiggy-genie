@@ -57,6 +57,7 @@ describe("tools/list", () => {
       "reorder",
       "remember_preference",
       "forget_preference",
+      "get_suggestions",
     ]);
   });
 

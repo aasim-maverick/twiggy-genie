@@ -2,6 +2,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { Scalar } from "@scalar/hono-api-reference";
 import { secureHeaders } from "hono/secure-headers";
 import { badRequest } from "@/services/errors";
+import { defaultWeather } from "@/services/suggestions";
 import type { ApiDeps, ApiEnv } from "./context";
 import { errorResponse, sameOriginForCookies, sessionCookieName } from "./http";
 import { authRoutes } from "./routes/auth";
@@ -45,6 +46,7 @@ export function createApi(deps: ApiDeps) {
     c.set("now", deps.now?.() ?? new Date());
     c.set("clock", deps.now ?? (() => new Date()));
     c.set("sleep", deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))));
+    c.set("weather", deps.weather ?? defaultWeather());
     if (deps.genieModel) c.set("genieModel", deps.genieModel());
     await next();
   });

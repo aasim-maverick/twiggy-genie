@@ -1,6 +1,7 @@
 import { checkDish, normalizeAllergens, type DietaryVerdict } from "./dietary";
 import { travelMinutes } from "./eta";
 import { CITY_CENTRES, haversineKm } from "./geo";
+import { canonicalHinglish } from "./hinglish";
 import { isWithinHours } from "./hours";
 import { normalizeDishId, normalizeRestaurantId } from "./ids";
 import { CITIES, type Allergen, type City, type Diet, type DietaryProfile, type LatLng, type VegType } from "./types";
@@ -456,7 +457,9 @@ function parseQuery(query: string | undefined, index: Index): ParsedQuery {
   };
   if (!query?.trim()) return parsed;
 
-  let text = ` ${query.toLowerCase()} `;
+  // Hindi in Devanagari and Hinglish vocabulary are brought to the Roman words the rules below read.
+  query = canonicalHinglish(query);
+  let text = ` ${query} `;
   parsed.normalized = tokenize(query).join(" ");
   const exactName = [...index.restaurants.entries()].find(([, r]) => r.normalized === parsed.normalized);
 

@@ -500,6 +500,92 @@ describe("preference memory", () => {
   });
 });
 
+describe("time of day and weather", () => {
+  const raining = async () => ({ tempC: 23.6, feelsLikeC: 24, rainMm: 2.4, code: 63, isDay: true });
+  const turn = (userId: string, chat: string, text: string, script: Script) => {
+    const { resolved, mock } = scriptedModel(script);
+    return runTurn({ db: api.t.db, now: () => api.clock.now, model: resolved, weather: raining }, userId, {
+      conversationId: chat,
+      messageId: `w_${++messageCounter}`,
+      text,
+    }).then((result) => ({ result, mock }));
+  };
+
+  it("tells the model the meal time and the weather, and nothing it could mistake for more", async () => {
+    const u = await newUser({ diet: "veg", city: "Bengaluru" });
+    const { mock } = await turn(u.id, u.chat, "masala dosa", [{ text: "Here." }]);
+    const seen = JSON.stringify(mock.doStreamCalls[0]!.prompt);
+    expect(seen).toMatch(/IST \([a-z ]+ time\) \| Weather in Bengaluru: 24°C, raining, feels like 24°C/);
+
+    // Without weather (the default in tests) the line simply does not mention it.
+    const dry = await say(u.id, `${u.chat}_dry`, "masala dosa", [{ text: "Here." }]);
+    const dryPrompt = JSON.stringify(dry.mock.doStreamCalls[0]!.prompt);
+    expect(dryPrompt).toMatch(/IST \([a-z ]+ time\)\\n/);
+    expect(dryPrompt).not.toMatch(/Weather in/);
+  });
+
+  it('answers "what\'s good?" from the clock and the weather, through the same tool other assistants get', async () => {
+    const u = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const { result, mock } = await turn(u.id, u.chat, "what's good right now?", [
+      { calls: [{ name: "get_suggestions" }] },
+      { text: "It is raining in Bengaluru, so how about a hot Pav Bhaji?" },
+    ]);
+    expect(result.plan).toMatchObject({ mode: "act", code: "SUGGEST" });
+    expect(offered(mock.doStreamCalls[0]!).tools).toContain("get_suggestions");
+    const out = result.tools[0]!.output!;
+    expect(out.ok).toBe(true);
+    expect(out.summary).toMatch(/^Baarish ho rahi hai, Bengaluru\./);
+    const ideas = out.data!.ideas as Array<{
+      cuisine: string;
+      dishes: Array<{ allergens: string[]; veg_type: string }>;
+    }>;
+    expect(ideas[0]!.cuisine).toBe("Street Food");
+    for (const idea of ideas) {
+      for (const d of idea.dishes) {
+        expect(d.veg_type).toBe("veg");
+        expect(d.allergens).not.toContain("peanut");
+      }
+    }
+    // Suggesting is not ordering.
+    expect((await cartOf(u.session)).is_empty).toBe(true);
+  });
+});
+
+describe("Hindi in Devanagari, as speech recognition writes it", () => {
+  it("is acted on like the same request in English, and a Hindi yes places the order", async () => {
+    const u = await newUser({ diet: "veg", city: "Bengaluru" });
+    const first = await say(u.id, u.chat, "मुझे मसाला डोसा चाहिए", [
+      { calls: [{ name: "add_to_cart", input: { dish_id: "D0001" } }] },
+      { calls: [{ name: "preview_order" }] },
+      { text: "Mysore Masala Dosa, ₹343। ऑर्डर कर दूँ?" },
+    ]);
+    // The request names a dish, so there is no clarifying question.
+    expect(first.result.plan).toMatchObject({ mode: "act", code: "ACTIONABLE" });
+
+    const yes = await say(u.id, u.chat, "हाँ, ऑर्डर कर दो", [{ calls: [{ name: "place_order" }] }, { text: "हो गया!" }]);
+    expect(yes.result.plan).toMatchObject({ mode: "confirm", code: "CONFIRMED" });
+    expect(await ordersOf(u.session)).toHaveLength(1);
+  });
+
+  it("asks one question for a vague Hindi request, and reads a Hindi budget into the preview", async () => {
+    const u = await newUser({ diet: "veg", city: "Bengaluru" });
+    const vague = await say(u.id, u.chat, "मुझे भूख लगी है", [{ text: "क्या खाना पसंद करेंगे?" }]);
+    expect(vague.result.plan).toMatchObject({ mode: "clarify", code: "NO_SPECIFICS" });
+
+    const v = await newUser({ diet: "veg", city: "Bengaluru" });
+    const pricey = await say(v.id, v.chat, "300 के अंदर डोसा चाहिए", [
+      { calls: [{ name: "add_to_cart", input: { dish_id: "D0001" } }] },
+      { calls: [{ name: "preview_order" }] },
+      { text: "₹343, बजट से ज़्यादा है।" },
+    ]);
+    // D0001 costs 343. The limit the user stated in Hindi is applied to the preview in code.
+    expect(pricey.result.tools[1]!.output?.data).toMatchObject({
+      needs_second_confirmation: true,
+      order: { budget: { limit: 300, within_budget: false } },
+    });
+  });
+});
+
 describe("guardrails hold whatever the model does", () => {
   it("cannot get an allergen dish into the cart", async () => {
     const u = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });

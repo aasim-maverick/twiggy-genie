@@ -19,6 +19,8 @@
  * request that says nothing. Pure functions, no IO: every rule is unit-tested.
  */
 
+import { romanize } from "@/domain/hinglish";
+
 export type TurnMode = "clarify" | "confirm" | "act";
 
 export type PlanCode =
@@ -33,6 +35,7 @@ export type PlanCode =
   | "YOUR_CHOICE" // "you choose": the user handed the decision to Genie
   | "OFFER_USUAL" // vague request from someone with an order history: ask "your usual, or something else?"
   | "USUAL" // "the usual", "same as last time", or yes to that offer: refill the cart from memory
+  | "SUGGEST" // "what's good?": offer ideas from the time of day and the weather
   | "ACTIONABLE"; // everything else
 
 export interface PendingPreview {
@@ -87,7 +90,7 @@ export interface TurnPlan {
 /* -------------------------------------------------------------------------- */
 
 const words = (text: string) =>
-  text
+  romanize(text)
     .toLowerCase()
     .replace(/[^a-z0-9\s']/g, " ")
     .replace(/\s+/g, " ")
@@ -190,6 +193,12 @@ const FILLER = new Set([
   "book",
   "with",
   "my",
+  // Hindi politeness around a yes: "haan ji kar dijiye", "theek hai abhi kar do"
+  "dijiye",
+  "kijiye",
+  "dena",
+  "abhi",
+  "ab",
 ]);
 /** Any of these means the reply is not a clean yes, whatever else it says. */
 const NOT_YES = new Set([
@@ -243,6 +252,9 @@ const NO_PHRASES = [
   "don't place",
   "dont place",
   "do not place",
+  "nahi chahiye",
+  "nahin chahiye",
+  "mat rakho",
 ];
 
 /**
@@ -274,7 +286,21 @@ export function isExplicitOrderConfirmation(text: string): boolean {
   return isAffirmative(text) && NAMES_THE_ORDER.test(words(text).join(" "));
 }
 
-const NO_FILLER = new Set([...FILLER, "not", "leave", "forget", "rehne", "thanks", "now", "want", "need"]);
+const NO_FILLER = new Set([
+  ...FILLER,
+  "not",
+  "leave",
+  "forget",
+  "rehne",
+  "thanks",
+  "now",
+  "want",
+  "need",
+  "chahiye",
+  "abhi",
+  "ji",
+  "rakho",
+]);
 
 /** A clean no to a waiting preview: "no", "nahi", "cancel it", "no thanks". Not "no peanuts". */
 export function isNegative(text: string): boolean {
@@ -323,6 +349,17 @@ const HANDS_OVER =
 
 export function isHandingOver(text: string): boolean {
   return HANDS_OVER.test(words(text).join(" "));
+}
+
+/** Asking Genie for ideas: "what's good?", "suggest something", "kya achha hai?". Narrower than ASKS_FOR_A_PICK on purpose. */
+const ASKS_FOR_SUGGESTION =
+  /\b(?:recommend\w*|suggest\w*|what'?s good|whats good|what is good|what(?:'s| is) (?:nice|popular|best)|what (?:should|can|shall) i (?:eat|have|order|get|try)|what do you (?:recommend|suggest)|any (?:ideas|suggestions)|kya (?:achha|accha|acha|badhiya) (?:hai|milega)|kya (?:khau|khaun|khaye|khayein|mangwau|mangau)|kuch (?:suggest|batao|bata do)|batao kya)\b/;
+
+export function isAskingForSuggestion(text: string): boolean {
+  const t = words(text).join(" ");
+  return (
+    ASKS_FOR_SUGGESTION.test(t) && !/\b(?:track|status|cancel|refund|cart|bill|profile|address|order id)\b/.test(t)
+  );
 }
 
 export function isVagueFoodRequest(text: string, hasSpecifics: boolean): boolean {
@@ -438,7 +475,8 @@ export function planTurn(s: TurnSignals): TurnPlan {
       allowPlaceOrder: false,
       directive:
         "The user has handed the choice to you. Do NOT ask which one they want and do NOT list options again. " +
-        "Choose ONE option now: if you offered alternatives earlier, take the best of those; otherwise search with their profile and whatever they asked for earlier. " +
+        "Choose ONE option now: if you offered alternatives or suggestions earlier, take the best of those; if they asked for something earlier, search for that with their profile; " +
+        "if there is nothing at all to go on, call get_suggestions and take the first dish of its first idea, saying why it suits right now. " +
         "It must still respect everything they asked for that can be respected (budget, diet, allergens, delivery time). " +
         "Use only dish ids that a tool result gave you; if you no longer have the id, search again. " +
         "Then add_to_cart, preview_order and present the bill. If your pick is not exactly what they first asked for, say so in one clause " +
@@ -446,7 +484,23 @@ export function planTurn(s: TurnSignals): TurnPlan {
     };
   }
 
-  /* 6. Wants food, but gave nothing to search for. Ask once; never twice. */
+  /* 6. "What's good?" Asking for a recommendation is not vague, it is a request Genie can answer: the
+        time of day and the weather are facts, and get_suggestions turns them into dishes. */
+  if (!s.hasSpecifics && isAskingForSuggestion(s.text)) {
+    return {
+      mode: "act",
+      code: "SUGGEST",
+      reason:
+        "The user asked for a recommendation without naming anything, so Genie suggests from the time of day and the weather.",
+      allowPlaceOrder: false,
+      directive:
+        "The user wants a recommendation and gave nothing else to go on. Call get_suggestions and offer two or three of its ideas: " +
+        "for each, one dish with its restaurant, price and delivery time, and the reason it suits right now (the time of day, the weather). " +
+        "Do not add anything to the cart yet, and do not ask what they are in the mood for: suggest, then let them choose.",
+    };
+  }
+
+  /* 7. Wants food, but gave nothing to search for. Ask once; never twice. */
   if (isVagueFoodRequest(s.text, s.hasSpecifics)) {
     // Mid-conversation, a message with no specifics of its own ("order what I asked for", "get me that then")
     // is a reply to what Genie just showed, not a fresh request with nothing to go on. Asking "what would you
@@ -502,7 +556,7 @@ export function planTurn(s: TurnSignals): TurnPlan {
     };
   }
 
-  /* 7. Everything else: go and do it. */
+  /* 8. Everything else: go and do it. */
   return {
     mode: "act",
     code: "ACTIONABLE",

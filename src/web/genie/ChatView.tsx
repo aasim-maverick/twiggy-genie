@@ -5,13 +5,21 @@ import { DefaultChatTransport } from "ai";
 import {
   ArrowUp,
   CloudOff,
+  CloudRain,
+  CloudSun,
   History,
   Hourglass,
   MapPin,
+  Mic,
+  MicOff,
   Pencil,
   RotateCcw,
+  Snowflake,
   Square,
+  Sun,
   TriangleAlert,
+  Volume2,
+  VolumeX,
   Wallet,
 } from "lucide-react";
 import Link from "next/link";
@@ -21,12 +29,14 @@ import { api } from "../lib/api";
 import { ago, allergenLabel, dietLabel, greeting, rupees } from "../lib/format";
 import { chatRows } from "../lib/live";
 import { activityOf, describeChatError, stepsOf, textOfMessage, viewOf, type ChatFailure } from "../lib/trace";
-import type { GenieMessage, PreferencesView, PublicUser, VegType } from "../lib/types";
+import type { GenieMessage, PreferencesView, PublicUser, SuggestionsView, VegType } from "../lib/types";
+import { MIC_LABEL, SEND_DELAY_MS } from "../lib/voice";
 import { Button, VegMark } from "../ui/kit";
 import { useBillState, type BillFate } from "./cards/OrderCards";
 import { LiveUpdateRow, useChatOrders } from "./LiveUpdates";
 import { GenieAvatar, GenieTurn, UserBubble, WorkingLine } from "./Message";
 import { useTwiggy } from "./twiggy";
+import { useVoice, type Voice } from "./voice";
 
 /**
  * One conversation with Genie.
@@ -86,7 +96,7 @@ function suggestionsFor(user: PublicUser): string[] {
     `Something spicy under ₹${under}, here in 30 minutes`,
     user.diet === "nonveg" ? "Chicken biryani for two" : "Paneer tikka for two",
     "Kuch meetha ho jaye, 200 ke andar",
-    "I'm hungry",
+    "What's good right now?",
   ];
 }
 
@@ -143,9 +153,91 @@ function UsualCard({ onPick }: { onPick: (text: string) => void }) {
   );
 }
 
+const MOOD_ICON = { rainy: CloudRain, hot: Sun, cold: Snowflake, pleasant: CloudSun };
+
+/**
+ * What is good right now: ideas from the time of day and the weather in the
+ * user's city, each with a dish they can order. Tapping an idea sends its
+ * sentence to Genie; tapping Add puts the dish straight in the cart.
+ */
+function RightNow({ onPick }: { onPick: (text: string) => void }) {
+  const { add, pendingDish } = useTwiggy();
+  const [data, setData] = useState<SuggestionsView | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .suggestions()
+      .then((s) => !cancelled && setData(s))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (!data || data.ideas.length === 0) return null;
+  const weather = data.context.weather;
+  const Icon = weather ? MOOD_ICON[weather.mood] : null;
+
+  return (
+    <section aria-label="Suggestions for right now" className="animate-rise w-full text-left">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 className="font-display text-xl text-brass-300">{data.headline}</h2>
+        <p className="flex items-center gap-1.5 text-xs text-smoke-400">
+          {Icon && <Icon className="size-3.5 text-brass-300" aria-hidden />}
+          {weather ? `${weather.condition} in ${data.context.city}` : null}
+          {weather ? <span aria-hidden>·</span> : null}
+          {data.context.local_time}
+        </p>
+      </div>
+      <p className="mt-0.5 text-xs text-smoke-500">{data.reason}</p>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-3">
+        {data.ideas.map((idea) => {
+          const dish = idea.dishes[0]!;
+          return (
+            <li key={idea.title} className="panel flex flex-col rounded-2xl p-3">
+              <button
+                type="button"
+                onClick={() => onPick(idea.say)}
+                className="cursor-pointer text-left"
+                title={`Ask Genie: ${idea.say}`}
+              >
+                <span className="block font-semibold text-smoke-50">{idea.title}</span>
+                <span className="mt-0.5 block text-xs leading-snug text-smoke-400">{idea.why}</span>
+              </button>
+              <div className="mt-auto border-t border-white/6 pt-2">
+                <p className="mt-2 flex items-start gap-1.5 text-sm leading-snug text-smoke-100">
+                  <span className="mt-0.5 shrink-0">
+                    <VegMark type={dish.veg_type} />
+                  </span>
+                  <span className="line-clamp-2">{dish.name}</span>
+                </p>
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <span className="min-w-0 text-[11px] leading-tight text-smoke-500">
+                    <span className="block font-semibold text-brass-300">
+                      {rupees(dish.price)} · {dish.eta_minutes} min
+                    </span>
+                    <span className="block truncate">{dish.restaurant_name}</span>
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="brass"
+                    busy={pendingDish === dish.id}
+                    onClick={() => void add({ id: dish.id, name: dish.name })}
+                  >
+                    Add
+                  </Button>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function EmptyState({ user, onPick }: { user: PublicUser; onPick: (text: string) => void }) {
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center gap-6 px-2 py-10 text-center">
+    <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-6 px-2 py-10 text-center">
       <Lamp className="animate-float h-32 w-40" smoke />
       <div>
         <p className="text-sm font-semibold tracking-[0.24em] text-smoke-500 uppercase">{greeting()}</p>
@@ -158,6 +250,7 @@ function EmptyState({ user, onPick }: { user: PublicUser; onPick: (text: string)
         </p>
       </div>
       <UsualCard onPick={onPick} />
+      <RightNow onPick={onPick} />
       <ul className="grid w-full gap-2 sm:grid-cols-2">
         {suggestionsFor(user).map((text) => (
           <li key={text}>
@@ -290,16 +383,42 @@ function QuickReplies({ message, onSend }: { message: GenieMessage; onSend: (t: 
 
 /* -------------------------------- composer -------------------------------- */
 
-function Composer({ busy, onSend, onStop }: { busy: boolean; onSend: (text: string) => void; onStop: () => void }) {
-  const [text, setText] = useState("");
+function Composer({
+  busy,
+  text,
+  onText,
+  onSend,
+  onStop,
+  voice,
+  pendingSend,
+  onCancelPending,
+}: {
+  busy: boolean;
+  text: string;
+  /** The user edited the box by hand. */
+  onText: (text: string) => void;
+  onSend: (text: string) => void;
+  onStop: () => void;
+  voice: Voice;
+  /** A heard sentence is on screen and about to be sent. */
+  pendingSend: boolean;
+  onCancelPending: () => void;
+}) {
   const box = useRef<HTMLTextAreaElement>(null);
+  const listening = voice.mic === "listening";
+
+  // The box grows with what is in it, whether it was typed or heard.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [text]);
 
   const submit = () => {
     const value = text.trim();
     if (!value || busy) return;
     onSend(value);
-    setText("");
-    if (box.current) box.current.style.height = "auto";
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -307,6 +426,8 @@ function Composer({ busy, onSend, onStop }: { busy: boolean; onSend: (text: stri
       submit();
     }
   };
+  const round =
+    "grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border transition disabled:cursor-not-allowed disabled:opacity-40";
 
   return (
     <form
@@ -314,7 +435,9 @@ function Composer({ busy, onSend, onStop }: { busy: boolean; onSend: (text: stri
         e.preventDefault();
         submit();
       }}
-      className="panel flex items-end gap-2 rounded-[1.75rem] p-2 pl-5 focus-within:border-brass-400/60"
+      className={`panel relative flex items-end gap-2 overflow-hidden rounded-[1.75rem] p-2 pl-5 focus-within:border-brass-400/60 ${
+        listening ? "border-rani-400/70" : ""
+      }`}
     >
       <label htmlFor="wish" className="sr-only">
         Your message to Genie
@@ -325,15 +448,73 @@ function Composer({ busy, onSend, onStop }: { busy: boolean; onSend: (text: stri
         rows={1}
         value={text}
         maxLength={2000}
-        onChange={(e) => {
-          setText(e.target.value);
-          e.target.style.height = "auto";
-          e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
-        }}
+        onChange={(e) => onText(e.target.value)}
         onKeyDown={onKeyDown}
-        placeholder="Apni farmaish likhiye…"
+        placeholder={
+          listening ? (voice.lang === "hi-IN" ? "बोलिए, सुन रहा हूँ…" : "Listening… boliye") : "Apni farmaish likhiye…"
+        }
         className="max-h-40 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-[15px] text-smoke-50 placeholder:text-smoke-600 focus:outline-none"
       />
+
+      {voice.canListen && (
+        <button
+          type="button"
+          onClick={() => voice.setLang(voice.lang === "en-IN" ? "hi-IN" : "en-IN")}
+          aria-label={`Listening language: ${voice.lang === "hi-IN" ? "Hindi" : "English"}. Tap to switch`}
+          title="The language the microphone listens in"
+          className="mb-1.5 h-8 shrink-0 cursor-pointer rounded-full border border-white/10 px-2.5 text-xs font-semibold text-smoke-300 transition hover:border-brass-400/60 hover:text-smoke-50"
+        >
+          {voice.lang === "hi-IN" ? "हिं" : "EN"}
+        </button>
+      )}
+      {voice.canSpeak && (
+        <button
+          type="button"
+          onClick={() => voice.setSpeakOn(!voice.speakOn)}
+          aria-pressed={voice.speakOn}
+          aria-label={voice.speakOn ? "Genie reads replies aloud. Tap to mute" : "Read Genie's replies aloud"}
+          title={voice.speakOn ? "Replies are read aloud" : "Read replies aloud"}
+          className={`${round} ${
+            voice.speakOn
+              ? "border-brass-400/70 bg-brass-400/15 text-brass-300"
+              : "border-white/10 text-smoke-400 hover:text-smoke-50"
+          }`}
+        >
+          {voice.speakOn ? (
+            <Volume2 className={`size-4.5 ${voice.speaking ? "animate-pulse" : ""}`} aria-hidden />
+          ) : (
+            <VolumeX className="size-4.5" aria-hidden />
+          )}
+        </button>
+      )}
+      {voice.canListen && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            if (pendingSend) onCancelPending();
+            else if (listening) voice.stopListening();
+            else voice.listen();
+          }}
+          aria-label={MIC_LABEL[voice.mic]}
+          title={MIC_LABEL[voice.mic]}
+          className={`${round} relative ${
+            listening
+              ? "border-rani-400 bg-rani-500/25 text-rani-400"
+              : voice.mic === "denied"
+                ? "border-chilli-500/50 text-chilli-400"
+                : "border-white/10 text-smoke-300 hover:border-brass-400/60 hover:text-smoke-50"
+          }`}
+        >
+          {listening && <span className="absolute inset-0 animate-ping rounded-full bg-rani-500/30" aria-hidden />}
+          {voice.mic === "denied" ? (
+            <MicOff className="relative size-4.5" aria-hidden />
+          ) : (
+            <Mic className="relative size-4.5" aria-hidden />
+          )}
+        </button>
+      )}
+
       {busy ? (
         <button
           type="button"
@@ -352,6 +533,15 @@ function Composer({ busy, onSend, onStop }: { busy: boolean; onSend: (text: stri
         >
           <ArrowUp className="size-5" strokeWidth={2.5} aria-hidden />
         </button>
+      )}
+
+      {/* What was heard is shown before it is sent: the bar empties, then it goes. Editing or tapping the mic stops it. */}
+      {pendingSend && (
+        <span
+          aria-hidden
+          className="absolute bottom-0 left-0 h-0.5 w-full origin-left bg-rani-400"
+          style={{ animation: `shrink ${SEND_DELAY_MS}ms linear forwards` }}
+        />
       )}
     </form>
   );
@@ -425,10 +615,34 @@ export function ChatView({
   const busy = status === "submitted" || status === "streaming";
   const failure = describeChatError(error);
 
+  /* The message box, and voice. What the microphone hears is put in the box, shown for a moment, then sent. */
+  const [draft, setDraft] = useState("");
+  const [heard, setHeard] = useState<string | null>(null);
+  const spokenTurn = useRef(false);
+  const voice = useVoice({
+    onInterim: setDraft,
+    onFinal: (text) => {
+      setDraft(text);
+      setHeard(text);
+    },
+  });
+  const { hush, speak, listen, speakOn, setSpeakOn } = voice;
+
   /* The conversation with order updates woven in where they happened. New ones arrive by push. */
   const chatOrders = useChatOrders(messages);
   const rows = chatRows(messages, chatOrders);
   const updateCount = rows.length - messages.length;
+
+  // Order updates that are pushed while the chat is open are read out too. Ones already there are not.
+  const saidUpdates = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const updates = rows.flatMap((row) => (row.kind === "update" ? [row] : []));
+    const fresh = saidUpdates.current === null ? [] : updates.filter((u) => !saidUpdates.current!.has(u.update.key));
+    saidUpdates.current = new Set(updates.map((u) => u.update.key));
+    const newest = fresh.at(-1);
+    if (newest && speakOn && !busy) speak(newest.update.line);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the number of updates; `rows` is rebuilt every render
+  }, [updateCount]);
 
   /* Keep the newest message in view, unless the reader has scrolled up to look at something. */
   const scroller = useRef<HTMLDivElement>(null);
@@ -439,14 +653,44 @@ export function ChatView({
   }, [messages, status, failure, updateCount]);
 
   const send = useCallback(
-    (text: string) => {
+    (text: string, byVoice = false) => {
       if (busy) return;
       stick.current = true;
+      spokenTurn.current = byVoice;
+      hush();
+      setHeard(null);
+      setDraft("");
       clearError();
       void sendMessage({ text });
     },
-    [busy, clearError, sendMessage],
+    [busy, clearError, sendMessage, hush],
   );
+
+  // A heard sentence waits on screen for a moment, then is sent as an ordinary message.
+  // Speaking to Genie also turns its voice on: someone who talks expects to be answered aloud.
+  useEffect(() => {
+    if (heard === null) return;
+    const timer = setTimeout(() => {
+      setSpeakOn(true);
+      send(heard, true);
+    }, SEND_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [heard, send, setSpeakOn]);
+
+  // When a reply has finished arriving, read it out. After a spoken turn the microphone
+  // opens again by itself, so a whole order can be placed without touching the screen.
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    const finished = wasBusy.current && !busy;
+    wasBusy.current = busy;
+    if (!finished || !speakOn) return;
+    const reply = messages.at(-1);
+    if (!reply || reply.role !== "assistant") return;
+    const handsFree = spokenTurn.current;
+    speak(textOfMessage(reply), () => {
+      if (handsFree) listen();
+    });
+  }, [busy, speakOn, messages, speak, listen]);
 
   useEffect(() => {
     handleRef.current = { send };
@@ -525,9 +769,25 @@ export function ChatView({
 
       <div className="px-4 pt-2 pb-4 sm:px-6">
         <div className="mx-auto w-full max-w-3xl">
-          <Composer busy={busy} onSend={send} onStop={() => void stop()} />
+          <Composer
+            busy={busy}
+            text={draft}
+            onText={(text) => {
+              setHeard(null);
+              setDraft(text);
+            }}
+            onSend={(text) => send(text)}
+            onStop={() => void stop()}
+            voice={voice}
+            pendingSend={heard !== null}
+            onCancelPending={() => setHeard(null)}
+          />
           <p className="mt-2 text-center text-[11px] text-smoke-600">
-            Diet, allergies, the ₹2,000 double-check and the final yes are enforced by Twiggy in code, not by the AI.
+            {heard !== null
+              ? "Heard you. Sending in a moment: type or tap the mic to change it."
+              : voice.canListen
+                ? "Diet, allergies, the ₹2,000 double-check and the final yes are enforced by Twiggy in code, not by the AI. Voice is recognised by your browser; Twiggy receives only the text."
+                : "Diet, allergies, the ₹2,000 double-check and the final yes are enforced by Twiggy in code, not by the AI."}
           </p>
         </div>
       </div>

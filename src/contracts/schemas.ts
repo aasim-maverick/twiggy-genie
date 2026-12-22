@@ -4,6 +4,7 @@ import type { CartChangeView, CartView } from "@/services/cart";
 import type { MenuView } from "@/services/catalogue";
 import type { PreferencesView, ReorderView } from "@/services/memory";
 import type { OrderView, PreviewView } from "@/services/orders";
+import type { SuggestionsView } from "@/services/suggestions";
 import type { TrackingView } from "@/services/tracking";
 import type { SearchView } from "@/services/views";
 
@@ -330,6 +331,42 @@ export const ReorderSchema = z.object({
   cart: CartSchema,
 });
 
+/* ------------------------------- suggestions ------------------------------- */
+
+export const SuggestionsSchema = z.object({
+  summary: z.string().describe("The same suggestions in one paragraph."),
+  context: z.object({
+    city: z.string().nullable(),
+    local_time: z.string().describe("Indian Standard Time, e.g. 1:05 pm."),
+    meal: z.enum(["breakfast", "lunch", "evening snack", "dinner", "late night"]),
+    weather: z
+      .object({
+        temp_c: z.number(),
+        feels_like_c: z.number(),
+        condition: z.string().describe('For example "29°C, raining".'),
+        mood: z.enum(["rainy", "hot", "cold", "pleasant"]),
+        source: z.literal("open-meteo"),
+      })
+      .nullable()
+      .describe("Current weather at the centre of the user's city. Null when it could not be fetched."),
+  }),
+  headline: z.string(),
+  reason: z.string().describe("Which of the time of day and the weather decided these."),
+  ideas: z.array(
+    z.object({
+      title: z.string(),
+      why: z.string(),
+      say: z.string().describe("What the user can say to get this."),
+      cuisine: z.string(),
+      dishes: z
+        .array(DishSchema.extend({ restaurant_name: z.string() }))
+        .describe(
+          "Up to three dishes the user can order now, already checked against their diet, allergens and budget.",
+        ),
+    }),
+  ),
+});
+
 /* -------------------------------------------------------------------------- */
 /* Compile-time proof that the services return what the contracts promise.     */
 /* If a view gains or changes a field without the schema following, these      */
@@ -347,4 +384,5 @@ export type ContractChecks = [
   Assignable<typeof TrackingSchema, TrackingView>,
   Assignable<typeof PreferencesSchema, PreferencesView>,
   Assignable<typeof ReorderSchema, ReorderView>,
+  Assignable<typeof SuggestionsSchema, SuggestionsView>,
 ];

@@ -17,6 +17,7 @@ import { badRequest } from "@/services/errors";
 import { getPreferences } from "@/services/memory";
 import { getPendingPreview, listOrders } from "@/services/orders";
 import { getUser } from "@/services/profile";
+import { defaultWeather, getMoment, type WeatherProvider } from "@/services/suggestions";
 import { resolveModel, type ResolvedModel } from "./model";
 import { planTurn, type TurnPlan } from "./policy";
 import { buildInstructions } from "./prompt";
@@ -38,6 +39,8 @@ export interface GenieDeps {
   now?: () => Date;
   /** Tests inject a scripted model here. */
   model?: ResolvedModel;
+  /** Tests inject the weather. Production asks Open-Meteo for the user's city centre. */
+  weather?: WeatherProvider;
 }
 
 export interface TurnInput {
@@ -200,6 +203,9 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
     listOrders(deps.db, user, 1, startedAt),
     getPreferences(deps.db, user, startedAt),
   ]);
+  const weather = deps.weather ?? defaultWeather();
+  // The time of day and the weather, so Genie can say "it is raining" without a tool call. Cached per city.
+  const moment = await getMoment(user, startedAt, weather);
   // What "the usual" would be today: a repeated order if there is one, else the last order, and only if it can be ordered.
   const repeatBasket = memory.usual?.can_reorder
     ? memory.usual
@@ -244,6 +250,7 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
     db: deps.db,
     user: () => getUser(deps.db, userId),
     now,
+    weather,
   });
   const orderBudget = statedOrderBudget(
     stored.filter((m) => m.id !== input.messageId),
@@ -280,6 +287,7 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
         cuisines,
         orderBudget,
         memory,
+        moment,
       },
       plan,
     ),

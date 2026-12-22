@@ -137,6 +137,11 @@ const TITLES: Record<string, { doing: string; done: string; refused: string }> =
   },
   remember_preference: { doing: "Making a note", done: "Made a note", refused: "Did not save that" },
   forget_preference: { doing: "Forgetting a note", done: "Forgot a note", refused: "Did not forget" },
+  get_suggestions: {
+    doing: "Checking the clock and the weather",
+    done: "Checked the clock and the weather",
+    refused: "Could not get suggestions",
+  },
 };
 
 const titleFor = (tool: string, state: StepState): string => {
@@ -383,6 +388,7 @@ const CODE_LABEL: Record<PlanCode, string> = {
   YOUR_CHOICE: "you left the choice to Genie",
   OFFER_USUAL: "nothing to search for, so Genie offered your usual",
   USUAL: "you asked for what you have ordered before",
+  SUGGEST: "you asked what is good right now",
   ACTIONABLE: "the request was clear enough",
 };
 

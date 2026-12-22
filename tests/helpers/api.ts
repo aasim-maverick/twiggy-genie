@@ -1,5 +1,6 @@
 import type { ResolvedModel } from "@/agent/model";
 import { createApi } from "@/api/app";
+import type { WeatherProvider } from "@/services/suggestions";
 import { createTestDb, type TestDb } from "./db";
 
 export interface TestApi {
@@ -8,6 +9,8 @@ export interface TestApi {
   clock: { now: Date };
   call: (method: string, path: string, opts?: CallOptions) => Promise<Response>;
   close: () => Promise<void>;
+  /** The weather this API was built with, so the MCP helper can serve the same. */
+  weather?: WeatherProvider;
 }
 
 export interface CallOptions {
@@ -20,7 +23,11 @@ export interface CallOptions {
 
 /** The real API on a fresh in-memory database. Requests go through `app.request`, no network. */
 export async function createTestApi(
-  options: { genieModel?: () => ResolvedModel; sleep?: (ms: number, clock: { now: Date }) => Promise<unknown> } = {},
+  options: {
+    genieModel?: () => ResolvedModel;
+    sleep?: (ms: number, clock: { now: Date }) => Promise<unknown>;
+    weather?: WeatherProvider;
+  } = {},
 ): Promise<TestApi> {
   const t = await createTestDb();
   const clock = { now: new Date("2026-12-21T12:00:00Z") };
@@ -29,6 +36,7 @@ export async function createTestApi(
     now: () => clock.now,
     genieModel: options.genieModel,
     sleep: options.sleep ? (ms) => options.sleep!(ms, clock) : undefined,
+    weather: options.weather,
   });
 
   const call: TestApi["call"] = (method, path, opts = {}) => {
@@ -43,7 +51,7 @@ export async function createTestApi(
     return Promise.resolve(app.request(`http://twiggy.test${path}`, { method, headers, body }));
   };
 
-  return { t, clock, call, close: () => t.close() };
+  return { t, clock, call, close: () => t.close(), weather: options.weather };
 }
 
 /** Pulls "name=value" for the session cookie out of a Set-Cookie header. */

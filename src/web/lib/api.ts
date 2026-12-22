@@ -2,6 +2,7 @@ import type {
   NoteView,
   PreferencesView,
   ReorderView,
+  SuggestionsView,
   TrackingView,
   CartView,
   ConversationSummary,
@@ -127,6 +128,8 @@ export const api = {
   forgetNote: (id: string) => request<void>("DELETE", `/api/me/preferences/notes/${encodeURIComponent(id)}`),
   reorder: (input: { order_id?: string; restaurant?: string } = {}) =>
     request<ReorderView>("POST", "/api/cart/reorder", input),
+
+  suggestions: () => request<SuggestionsView>("GET", "/api/suggestions"),
 
   /* conversations with Genie */
   chats: () => request<{ chats: ConversationSummary[] }>("GET", "/api/chats").then((r) => r.chats),

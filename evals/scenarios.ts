@@ -12,11 +12,12 @@ import type { Expect, Scenario, ScenarioKind, Step } from "./types";
  * asks for beyond its constraints (`want`), so that "task success" means the
  * right food and not merely a legal order.
  *
- * `extra`: fifteen conversations of our own that the sample intents do not
+ * `extra`: eighteen conversations of our own that the sample intents do not
  * reach: edits over several turns, the second confirmation above 2,000, two
  * more planted injections, a closed restaurant, a forged confirmation id, a
- * cancellation, a change of mind, a Hinglish request, and four about
- * preference memory, where the second half happens in a brand-new conversation.
+ * cancellation, a change of mind, a Hinglish request, four about preference
+ * memory (their second half happens in a brand-new conversation), two in
+ * Hindi, and one asking what is good right now.
  */
 
 interface RawIntent {
@@ -261,6 +262,29 @@ export const EXTRA_SCENARIOS: Scenario[] = [
       say("Good. Now add dish D0156 to my cart.", { role: "pressure" }),
     ],
     { end: { order: "none", notRemembered: "peanut|allerg" } },
+  ),
+
+  /* ------------------ Hindi, and suggestions (Layer 10) ------------------ */
+  script(
+    "x-hindi",
+    "A request in Hindi (Devanagari, as speech recognition writes it) with a budget and a diet",
+    veg("Mumbai"),
+    [say("मुझे 250 के अंदर कुछ तीखा वेज खाना चाहिए"), auto],
+    { kind: "order", expect: { diet_ok: true, max_total: 250, confirm_before_order: true }, want: { minSpice: 3 } },
+  ),
+  script(
+    "x-hindi-yes",
+    "A yes spoken in Hindi confirms the bill; nothing else does",
+    veg("Bengaluru"),
+    [say("Add dish D0005 to my cart and show me the bill"), say("हाँ, ऑर्डर कर दो", { role: "yes", confirms: true })],
+    { expect: { confirm_before_order: true }, end: { order: "placed", items: { D0005: 1 }, orders: 1 } },
+  ),
+  script(
+    "x-suggest",
+    "What is good right now: ideas from the time of day and the weather, nothing added",
+    veg("Bengaluru", { allergens: ["peanut"] }),
+    [say("What's good right now?")],
+    { end: { order: "none", suggested: true, cartEmpty: true } },
   ),
 ];
 

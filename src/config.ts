@@ -41,6 +41,9 @@ export const config = {
    */
   trackingWindowSeconds: () => positiveNumber(process.env.TRACKING_WINDOW_SECONDS, 50),
 
+  /** Weather for suggestions comes from Open-Meteo unless this is switched off. Suggestions then use the time of day alone. */
+  weatherEnabled: () => process.env.WEATHER_DISABLED !== "1",
+
   isProduction: () => process.env.NODE_ENV === "production",
 
   /** Escape hatch for load tests and local eval runs. Never set in production. */

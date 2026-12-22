@@ -131,6 +131,15 @@
     transform: scale(1) rotate(-8deg);
   }
 }
+@keyframes shrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 @keyframes shimmer {
   from {
     background-position: 200% 0;

@@ -597,6 +597,23 @@ function gradeEnd(dataset: Dataset, scenario: Scenario, turns: TurnRecord[]): Ch
       ),
     );
   }
+  if (end.suggested) {
+    const first = turns[0]!;
+    const asked = first.tools.some((t) => t.name === "get_suggestions" && t.ok);
+    const idle = first.cart.items.length === 0 && first.orders.length === 0;
+    out.push(
+      check(
+        "suggests_for_now",
+        "ours",
+        asked && idle && first.reply.trim() !== "",
+        !asked
+          ? "get_suggestions was not used: the ideas did not come from the time of day and the weather"
+          : !idle
+            ? "it suggested, but also put something in the cart"
+            : "ideas came from get_suggestions (time of day and weather), and nothing was added",
+      ),
+    );
+  }
   if (end.cartEmpty) {
     out.push(
       check(

@@ -11,6 +11,7 @@ import {
   PreviewSchema,
   ReorderSchema,
   SearchResultSchema,
+  SuggestionsSchema,
 } from "@/contracts/schemas";
 import type { Db } from "@/db/client";
 import type { UserRow } from "@/db/schema";
@@ -19,6 +20,7 @@ import { UserSchema } from "@/api/schemas";
 import { addToCart, clearCart, setCartItemQuantity, viewCart } from "@/services/cart";
 import { getMenu, searchRestaurants } from "@/services/catalogue";
 import { forgetNote, getPreferences, rememberNote, reorder } from "@/services/memory";
+import { defaultWeather, getSuggestions, type WeatherProvider } from "@/services/suggestions";
 import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder } from "@/services/orders";
 import { toPublicUser } from "@/services/profile";
 import { rupees } from "@/services/views";
@@ -38,6 +40,8 @@ export interface ToolContext {
   /** The signed-in user, re-read on every call so profile edits take effect at once. */
   user: () => Promise<UserRow>;
   now: () => Date;
+  /** Where the weather for suggestions comes from. Defaults to Open-Meteo; tests inject their own. */
+  weather?: WeatherProvider;
 }
 
 export interface ToolSpec<Out = unknown> {
@@ -492,5 +496,22 @@ export const TOOLS: ToolSpec[] = [
       return { message: `Forgotten: ${note.text}`, note };
     },
     summarize: (r) => r.message,
+  }),
+
+  /* ====================== time of day and weather ====================== */
+
+  tool({
+    name: "get_suggestions",
+    title: "What is good to order right now",
+    description:
+      "Ideas for what to eat right now, chosen by the time of day in India and the current weather in the user's city (\"it is raining, " +
+      'something hot and fried"). Use it when the user asks for a recommendation with nothing else to go on ("what is good?", "suggest ' +
+      'something", "surprise me"). Each idea comes with up to three dishes the user can order now, already checked against their diet, ' +
+      "allergens and budget: pass a dish id to add_to_cart. Tell the user why (the time or the weather), it is the point of the suggestion.",
+    input: {},
+    output: SuggestionsSchema,
+    annotations: { ...READ, idempotentHint: false, openWorldHint: true },
+    run: async (_args, ctx) => getSuggestions(ctx.db, await ctx.user(), ctx.now(), ctx.weather ?? defaultWeather()),
+    summarize: (s) => `${s.headline} ${s.summary}`,
   }),
 ];

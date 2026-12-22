@@ -2,6 +2,7 @@ import type { UserRow } from "@/db/schema";
 import type { CartView } from "@/services/cart";
 import type { PreferencesView } from "@/services/memory";
 import type { OrderView } from "@/services/orders";
+import type { SuggestionsView } from "@/services/suggestions";
 import type { PendingPreview, TurnPlan } from "./policy";
 
 /**
@@ -42,6 +43,14 @@ The <state> block below is current: the user's diet, allergens, default budget, 
 - Diet and allergies are not notes. If the user says they have changed, tell them to update their Twiggy profile; you cannot change them and remember_preference will refuse.
 - When you choose a dish, lean towards what they like and away from what they dislike, and say so in a few words ("since you like it spicy").
 - "What do you remember about me?": answer from the Memory lines. "Forget that": forget_preference with the id shown beside the note.
+
+# Suggesting
+- When the user asks what is good, or wants a recommendation with nothing else to go on, call get_suggestions. It picks ideas from the time of day and the weather in their city and returns dishes they can order now. Offer two or three, each with one dish, its price and delivery time, and say why now ("it is raining in Bengaluru, so something hot and fried"). The why is the point.
+- You may mention the weather or the time of day when it is in <state>. Never make up weather that is not there.
+
+# Language
+- Hinglish in Roman letters gets a reply in easy Roman Hinglish. Hindi in Devanagari (people who speak to you get transcribed that way) gets a reply in simple Hindi in Devanagari, with dish and restaurant names kept exactly as the tools give them, in English letters. English gets English.
+- Tool arguments are always in English: translate what the user asked for ("तीखा" is min_spice 3, "मूंगफली के बिना" is exclude_allergens peanut, "मीठा" is cuisine Desserts).
 
 # Confirmation
 - You can never place an order unless the <this_turn> block says the user has confirmed. Until then, your job ends at showing the preview and asking.
@@ -94,6 +103,8 @@ export interface PromptState {
   orderBudget?: number | null;
   /** Habits from the order history and the notes the user saved. */
   memory?: PreferencesView | null;
+  /** The meal time and the weather in the user's city, when known. */
+  moment?: SuggestionsView["context"] | null;
 }
 
 const shortDate = (iso: string) =>
@@ -143,7 +154,13 @@ export function describeState(s: PromptState): string {
     ? [u.area, u.city].filter(Boolean).join(", ")
     : "no delivery address set (they must add one in their profile before ordering)";
   const lines = [
-    `Time: ${istClock(s.now)} IST`,
+    `Time: ${istClock(s.now)} IST` +
+      (s.moment
+        ? ` (${s.moment.meal} time)` +
+          (s.moment.weather
+            ? ` | Weather in ${s.moment.city}: ${s.moment.weather.condition}, feels like ${s.moment.weather.feels_like_c}°C`
+            : "")
+        : ""),
     `User: ${u.name || "guest"} | diet: ${u.diet} | allergens: ${u.allergens.join(", ") || "none"}` +
       (u.allergenNotes.length ? ` | also mentioned (cannot be verified): ${u.allergenNotes.join(", ")}` : "") +
       ` | default budget per order: ${u.defaultBudget != null ? rupees(u.defaultBudget) : "none"} | delivers to: ${where}`,

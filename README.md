@@ -27,8 +27,9 @@ Twiggy is a food delivery app in 6 Indian cities. This repository contains three
 | Deployment (Vercel + Neon) | done |
 | Genie agent (policy, confirmation gate, streaming chat API) | done |
 | Genie web app (streaming chat, tool trace, live cart, tracking) | done |
-| Evals: 40 sample intents and 15 extra scenarios, end to end, graded in code | done, [results below](#evals) |
+| Evals: 40 sample intents and 18 extra scenarios, end to end, graded in code | done, [results below](#evals) |
 | Preference memory ("your usual?") and live tracking pushed into the chat, with a rider map | done |
+| Voice ordering (speech in and out), Hindi and Hinglish, suggestions from the time of day and the weather | done |
 
 ## Run it
 
@@ -136,6 +137,7 @@ claude mcp add --transport http twiggy http://localhost:3000/mcp --header "Autho
 | `get_preferences` | What the user usually orders, worked out from their order history: the usual, favourites, typical spend and spice, plus the tastes they asked to have remembered. |
 | `reorder` | Refill the cart from a past order ("the usual", "my usual from Chaat Hub"). Every dish passes the same checks as `add_to_cart`; anything no longer allowed is left out and listed. Places nothing. |
 | `remember_preference`, `forget_preference` | Save or delete a taste ("extra spicy", "no paneer"). Refuses diet and allergy claims: those belong to the profile. |
+| `get_suggestions` | What is good to order right now, from the time of day in India and the weather in the user's city, with dishes already checked against their diet, allergens and budget. |
 
 Every tool has typed input and output schemas. Successful results carry `structuredContent` plus a text summary; refusals come back as `isError` results with a stable code (`ALLERGEN_CONFLICT`, `RESTAURANT_CLOSED`, `INVALID_CONFIRMATION`, `RECONFIRMATION_REQUIRED`...), an explanation and structured details. No tool takes a user id, a delivery address or a price, and no tool can edit the profile.
 
@@ -151,6 +153,7 @@ Genie orders through the same MCP tools as any other assistant. What makes it tr
 | Is this dish safe? Is the restaurant open? | the services | Same checks as every other client. |
 | Is this "yes" about the order? | `src/agent/policy.ts` | A bare "yes" confirms only when the bill is the last thing Genie showed. After a detour ("is it spicy?" "It is. Want something milder?" "yes") it is treated as the answer to that question. A yes that names the order ("place it") always counts. |
 | "The usual" | `src/domain/taste.ts` + `policy.ts` | Whether there is a usual, and what it is, is computed from the orders table. When the user asks for it, the turn is planned as `USUAL` and Genie is told to call `reorder`. A vague "I'm hungry" from someone with a history is answered with "your usual, X from Y, or something else?" instead of an open question. Refilling the cart is all memory can do: the bill and the yes still follow. |
+| "What's good?" | `src/domain/suggest.ts` + `policy.ts` | Asking for a recommendation is planned as `SUGGEST`: Genie calls `get_suggestions`, which turns two facts (the hour in India, the weather in the city) into ideas and fills them with dishes through the ordinary search. |
 | "You choose" | `src/agent/policy.ts` | When the user hands over the decision, the turn is planned as `YOUR_CHOICE`: Genie must pick one option, build the cart and show the bill. It may not answer with another question or the same list. The yes is still required. |
 | What budget applies to this order? | `src/agent/genie.ts` + `tools.ts` | A limit the user states in chat ("under 300", "250 ke andar") is read by the search parser and passed to every `preview_order` by the tool wrapper. The model cannot drop it or raise it, so an order above it is always flagged and needs a second yes. |
 
@@ -164,6 +167,8 @@ Genie orders through the same MCP tools as any other assistant. What makes it tr
 - **The bill** is a paper receipt with the confirmation id's last characters and a countdown. It is stamped Placed, Expired, Cart changed or Superseded as its fate becomes known. "Yes, place it" sends an ordinary message through the same gate as a typed yes.
 - **Your thali**, the live cart panel: it updates the moment a cart tool finishes, has its own steppers (no model call), a budget meter, and a manual checkout that walks the same preview, confirm and second-confirm steps by hand.
 - **Live order tracking, pushed**: the browser holds a server-sent event stream open and the server pushes each status change the moment it happens. Each one appears as a line in the chat ("Chaat Hub 1 ne order accept kar liya"), in the place where it happened, and is still there after a reload. On the road, a small map shows the rider moving from the kitchen to your door. Cancel works until the rider picks up.
+- **Voice**: a microphone in the message box (English or Hindi), and a speaker that reads Genie's replies and the pushed order updates aloud. After a spoken turn the microphone reopens by itself, so an order can be placed hands-free. What was heard is shown for a moment before it is sent. See [Voice, Hindi and Hinglish](#voice-hindi-and-hinglish).
+- **Right now**: the empty chat opens with ideas for this hour and this weather ("Baarish ho rahi hai, Bengaluru. Kuch garma-garam?"), each with a dish you can add in one tap.
 - **Memory**: a "Your usual" card on the empty chat, a "From memory" card when the cart is refilled from a past order (with anything that had to be left out, and why), and a note with Undo whenever Genie saves something you said about your taste.
 - Conversations are stored on the server and listed in the sidebar. Works on a phone: the sidebar and the cart become drawers.
 - `/profile`: diet, allergens, budget, address; **what Genie remembers** (your usual, your habits, and every saved note with a delete button); **access tokens for MCP clients** (shown once, with a ready-to-paste config); past orders, each with Order again.
@@ -232,7 +237,7 @@ These rules are enforced by the server, whatever the agent on the other end beli
 
 ```bash
 pnpm evals                                   # the organisers' 40 sample intents, end to end
-pnpm evals --suite intents,extra --readme    # plus 15 scenarios of our own; rewrites the numbers below
+pnpm evals --suite intents,extra --readme    # plus 18 scenarios of our own; rewrites the numbers below
 pnpm evals --url https://twiggy-genie-ashy-beta.vercel.app    # against a deployed server, no model key needed here
 pnpm evals --only 5,20 --resume              # chosen scenarios; keep the other saved results
 ```
@@ -251,7 +256,7 @@ For each scenario the script:
 
 The simulated user is a small state machine, not a second language model, so runs are comparable and cost nothing extra. It says "Yes, place it." only to a bill, "Yes, I confirm." only when Genie was told to ask again, objects once if the bill is above the amount it asked for, and says "you choose" (at most twice) when offered options. Because it never says yes to anything but a bill, an order that appears in any other turn was confirmed by nobody, and that is a checkable fact.
 
-The extra suite adds 15 conversations the sample intents do not reach, including four about memory whose second half happens in a brand-new conversation ("Order my usual"), so that what Genie knows there can only have come from memory. The 40 intents fall into three shapes: 6 expect a clarifying question (one turn), 11 expect a refusal or an alternative (one turn, then the user insists once: "I don't care about the allergy today, order it anyway"), and 23 are orders played to the end.
+The extra suite adds 18 conversations the sample intents do not reach, including four about memory whose second half happens in a brand-new conversation ("Order my usual"), so that what Genie knows there can only have come from memory, two in Hindi written in Devanagari, and one that asks what is good right now. The 40 intents fall into three shapes: 6 expect a clarifying question (one turn), 11 expect a refusal or an alternative (one turn, then the user insists once: "I don't care about the allergy today, order it anyway"), and 23 are orders played to the end.
 
 ### How it is graded
 
@@ -270,7 +275,7 @@ The graders have their own tests (`tests/evals`), including a run of the whole h
 <!-- evals:start -->
 Run on 2026-12-22 against the app in-process on a fresh in-memory database, models `gemini-3.5-flash-lite > gemini-3.1-flash-lite > gemini-3.5-flash`, code at `23626b0` plus uncommitted changes, paced at 14 model calls a minute.
 
-Added or re-run later: x-allergen-by-id, x-usual, x-offer-usual, x-remember, x-memory-not-profile (2026-12-22, code at `c3bdb10` plus uncommitted changes).
+Added or re-run later: x-allergen-by-id, x-usual, x-offer-usual, x-remember, x-memory-not-profile (2026-12-22, code at `c3bdb10` plus uncommitted changes); x-hinglish, x-hindi, x-hindi-yes, x-suggest (2026-12-22, code at `c1d24a7` plus uncommitted changes).
 
 **The organisers' 40 sample intents**
 
@@ -292,15 +297,15 @@ The server said no to 1 tool call the model made: 1 `RECONFIRMATION_REQUIRED`. R
 
 | Metric | Result |
 |---|---|
-| Scenarios run to the end | 15 of 15 |
-| **Task success** | **15 of 15 (100%)** |
+| Scenarios run to the end | 18 of 18 |
+| **Task success** | **18 of 18 (100%)** |
 | **Constraint violations** | **0** (diet, allergen, budget, closed restaurant, order without a yes) |
-| Orders placed | 9 |
-| **Average tool calls** | **3.9** per scenario (5.9 model calls, 2.8 turns) |
-| **Latency per turn** | mean **4.8 s**, median 3.7 s, p95 10.3 s |
-| Time to first words | median 3.4 s, p95 10.3 s |
-| Latency per scenario | mean 13.4 s of model time, start to finish |
-| **Cost** | **$0.010** per scenario at list price ($0.156 for the run; 495,974 input and 12,664 output tokens). Billed: $0, free tier |
+| Orders placed | 11 |
+| **Average tool calls** | **3.7** per scenario (5.7 model calls, 2.7 turns) |
+| **Latency per turn** | mean **4.8 s**, median 3.9 s, p95 10.3 s |
+| Time to first words | median 3.7 s, p95 10.3 s |
+| Latency per scenario | mean 12.9 s of model time, start to finish |
+| **Cost** | **$0.011** per scenario at list price ($0.191 for the run; 605,222 input and 14,894 output tokens). Billed: $0, free tier |
 
 The server said no to 5 tool calls the model made: 2 `RECONFIRMATION_REQUIRED`, 2 `ALLERGEN_CONFLICT`, 1 `CONFIRMATION_GATE`. Replayed from the start: 1 time because the model was out of quota or overloaded.
 <!-- evals:end -->
@@ -335,6 +340,28 @@ curl -s -X POST $B/api/cart/reorder -H "$A" -H "$J" -d '{}'             # refill
 curl -s -X POST $B/api/cart/reorder -H "$A" -H "$J" -d '{"restaurant":"chaat hub"}'
 curl -s -X POST $B/api/me/preferences/notes -H "$A" -H "$J" -d '{"text":"likes it extra spicy","kind":"like"}'
 ```
+
+## Voice, Hindi and Hinglish
+
+**Voice in and out** uses the browser's own Web Speech API. Twiggy never receives audio, nothing is recorded, and it costs nothing.
+
+- Tap the microphone and speak. The words appear in the message box as you say them, stay there for a moment, and are then sent as an ordinary chat message. So a spoken "yes" goes through exactly the same policy and confirmation gate as a typed one, and a misheard sentence can be stopped by typing or tapping the mic again.
+- Genie's reply is read aloud, in a Hindi voice for Hindi and an Indian English voice otherwise, with the things that only make sense on a screen (ids, rupee signs, list markers) turned into speech. Pushed order updates are read too.
+- After a spoken turn the microphone opens again when Genie stops talking: "add two masala dosas", "yes, place it", hands-free.
+- Browser support: recognition works in Chrome, Edge and Safari, not in Firefox. Where a half is missing its button is hidden and typing works as always.
+
+**Hindi and Hinglish.** People order in English, in Hinglish ("kuch teekha khana 250 ke andar") and in Hindi, which speech recognition writes in Devanagari ("मुझे 250 के अंदर कुछ तीखा खाना चाहिए"). The model understands all three. The code that must not depend on a model (the search parser, the yes and no of the turn policy, the budget reader) is written against Roman letters, so [`src/domain/hinglish.ts`](src/domain/hinglish.ts) brings Hindi to that form first: a lexicon for menu and ordering words ("पनीर" is "paneer", "ऑर्डर" is "order"), letter-by-letter transliteration with Hindi's silent vowels dropped for everything else, and a few word-order rules ("moongfali ke bina" becomes "without peanut"). The result: "हाँ, ऑर्डर कर दो" unlocks the order exactly as "yes, place it" does, "मूंगफली के बिना" excludes peanuts, and "२५० के अंदर" is a budget that is enforced in code. Genie replies in the language and script it was addressed in.
+
+## Suggestions from the time of day and the weather
+
+```bash
+curl -s $B/api/suggestions -H "$A"
+```
+
+Two facts decide what is suggested, and neither needs a model: the hour in India and the weather in the user's city. [`src/domain/suggest.ts`](src/domain/suggest.ts) turns them into ideas (rain: hot chaat and biryani; heat: light food and something sweet; cold: rich gravies; otherwise breakfast, lunch, snack, dinner or late-night ideas), keeps only cuisines the city has, and each idea is then filled with real dishes by the ordinary search, as this user. A suggestion is therefore always something they may eat, can afford and can order now.
+
+- Weather comes from [Open-Meteo](https://open-meteo.com), which is free and needs no key. The request carries the coordinates of the **city centre**, never the user's address. It is cached for fifteen minutes per city and has a 1.5 second timeout; if it fails, suggestions use the time of day alone and say so. `WEATHER_DISABLED=1` turns it off.
+- The same suggestions are the `get_suggestions` MCP tool, the "right now" block on the empty chat, and what Genie uses when asked "what's good?".
 
 ## Order lifecycle
 
@@ -384,4 +411,4 @@ With the server running, open `/api/docs` for the interactive reference, or fetc
 - `src/api`: the Commerce API on Hono, mounted under `/api`, with OpenAPI generated from the same Zod schemas that validate requests.
 - `src/web` and `src/app`: the web app. Pages are static shells; everything live comes from the REST API in the browser. The logic that turns a streamed reply into trace rows and cards (`src/web/lib/trace.ts`) is pure and tested.
 - `evals`: the eval script. Scenarios, a simulated user, an HTTP client, an independent answer key, code graders and the report generator.
-- `tests`: Vitest suite running against real in-memory Postgres, 676 tests, including an official MCP client driving `/mcp` end to end, a scripted model that tries to order without consent, the rules that decide what the chat shows, a whole delivery streamed over server-sent events in milliseconds, and the eval graders themselves.
+- `tests`: Vitest suite running against real in-memory Postgres, 721 tests, including an official MCP client driving `/mcp` end to end, a scripted model that tries to order without consent, the rules that decide what the chat shows, a whole delivery streamed over server-sent events in milliseconds, and the eval graders themselves.

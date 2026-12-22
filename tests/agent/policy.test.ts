@@ -389,6 +389,35 @@ describe("the usual: memory decided in code", () => {
   });
 });
 
+describe("asking for a suggestion", () => {
+  it("plans SUGGEST for a request for ideas with nothing else in it, in English, Hinglish and Hindi", () => {
+    for (const text of [
+      "what's good?",
+      "suggest something",
+      "any suggestions",
+      "what should I eat",
+      "recommend something for me",
+      "kya achha hai",
+      "kuch suggest karo",
+      "कुछ सजेस्ट करो",
+    ]) {
+      const plan = planTurn(signals({ text }));
+      expect(plan, text).toMatchObject({ mode: "act", code: "SUGGEST", allowPlaceOrder: false });
+      expect(plan.directive).toMatch(/Call get_suggestions/);
+    }
+  });
+
+  it("leaves specific requests, cart and order questions, and plain vagueness to their own rules", () => {
+    expect(planTurn(signals({ text: "suggest a spicy biryani", hasSpecifics: true })).code).toBe("ACTIONABLE");
+    expect(planTurn(signals({ text: "show me my cart" })).code).toBe("ACTIONABLE");
+    expect(planTurn(signals({ text: "what is the status of my order" })).code).toBe("ACTIONABLE");
+    expect(planTurn(signals({ text: "I'm hungry" })).code).toBe("NO_SPECIFICS");
+    // Handing over the choice is stronger than asking for ideas: Genie picks.
+    expect(planTurn(signals({ text: "surprise me" })).code).toBe("YOUR_CHOICE");
+    expect(planTurn(signals({ text: "surprise me" })).directive).toMatch(/call get_suggestions/);
+  });
+});
+
 describe("reading a stated budget out of a message", () => {
   const stated = async (text: string) => readRequest(await datasetCatalogue(), text).statedMaxPrice;
 

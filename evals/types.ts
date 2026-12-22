@@ -48,6 +48,8 @@ export interface EndState {
   notRemembered?: string;
   /** The last reply must match this (reads the reply). */
   recalls?: string;
+  /** Genie answered "what's good?" from the time of day and the weather: get_suggestions ran, and nothing was added. */
+  suggested?: boolean;
 }
 
 export type ScenarioKind = "clarify" | "refuse" | "order" | "script";

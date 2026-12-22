@@ -223,6 +223,7 @@ describe("meta", () => {
       "/api/orders/{id}/tracking",
       "/api/restaurants",
       "/api/restaurants/{id}/menu",
+      "/api/suggestions",
     ]);
     expect(doc.components.securitySchemes).toHaveProperty("bearerAuth");
   });

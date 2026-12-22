@@ -7,7 +7,11 @@ export const MCP_URL = "http://twiggy.test/mcp";
 
 /** Sends one HTTP request to the MCP endpoint, exactly as the Next.js route would. */
 export const mcpFetch = (api: TestApi) => (input: string | URL | Request, init?: RequestInit) =>
-  handleMcpRequest(new Request(input, init), { db: async () => api.t.db, now: () => api.clock.now });
+  handleMcpRequest(new Request(input, init), {
+    db: async () => api.t.db,
+    now: () => api.clock.now,
+    weather: api.weather,
+  });
 
 /**
  * A REAL MCP client (the official SDK's), speaking Streamable HTTP to our

@@ -10,3 +10,5 @@ export * from "./order-rules";
 export * from "./ids";
 export * from "./search";
 export * from "./taste";
+export * from "./hinglish";
+export * from "./suggest";
