@@ -324,6 +324,8 @@ const CODE_LABEL: Record<PlanCode, string> = {
   NOTHING_TO_REFER_TO: "nothing for “it” to mean yet",
   NO_SPECIFICS: "nothing to search for yet",
   QUESTION_ALREADY_ASKED: "one question is the limit",
+  FOLLOW_UP: "a reply to what Genie just showed",
+  YOUR_CHOICE: "you left the choice to Genie",
   ACTIONABLE: "the request was clear enough",
 };
 

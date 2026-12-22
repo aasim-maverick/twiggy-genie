@@ -53,6 +53,7 @@ export function resolveModel(): ResolvedModel {
   const model = withFallback(
     ids.map((id) => google(id) as LanguageModelV4),
     {
+      firstContentMs: Number(process.env.GENIE_FIRST_TOKEN_MS) || undefined,
       onFallback: (e) =>
         console.warn(`[genie] ${e.from} ${e.reason}; ${e.to ? `falling back to ${e.to}` : "no model left"}`),
     },

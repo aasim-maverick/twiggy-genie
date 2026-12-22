@@ -17,7 +17,8 @@
     "db:seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "db:deploy": "tsx --env-file-if-exists=.env scripts/deploy-db.ts",
-    "genie": "tsx scripts/genie.ts"
+    "genie": "tsx scripts/genie.ts",
+    "evals": "tsx evals/run.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.148",

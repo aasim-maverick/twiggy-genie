@@ -68,25 +68,83 @@ const MAX_STEPS = 8;
 const TOOL_PART = /^(tool-|dynamic-tool$)/;
 const isToolPart = (part: unknown) => TOOL_PART.test(String((part as { type?: unknown })?.type ?? ""));
 
+const toolNameOf = (part: unknown) => {
+  const p = part as { type: string; toolName?: string };
+  return p.toolName ?? p.type.replace(/^tool-/, "");
+};
+/** Results that carry the dish and restaurant ids later messages point at ("the second one"). */
+const BROWSE_TOOLS = new Set(["search_restaurants", "get_menu"]);
+
 /**
  * What the model sees of earlier turns. Tool results are large (a search is
- * several kilobytes), so only the most recent assistant turn keeps them: that
- * is the one "the second one" or "swap it" refers to. Older turns keep only
- * their words, which already say what was found and done.
+ * several kilobytes), so most turns keep only their words, which already say
+ * what was found and done. Two turns keep their tool results:
+ *
+ *   - the most recent turn that has any: what "it" and "that" refer to;
+ *   - the most recent turn that searched or opened a menu: where the ids of
+ *     "the second one" and "any of those" live.
+ *
+ * It used to be "the most recent assistant turn", full stop. The evals found
+ * the hole: Genie lists three alternatives (ids in the search result), the next
+ * turn is words only, and by the turn after that the ids were gone, so the
+ * model made one up. A turn with nothing to keep must not be the reason the
+ * last real results are dropped.
  */
 export function historyForModel(stored: StoredMessage[]): GenieMessage[] {
   const recent = stored.slice(-HISTORY_WINDOW);
-  const lastAssistant = recent.findLastIndex((m) => m.role === "assistant");
+  const keep = new Set([
+    recent.findLastIndex((m) => m.role === "assistant" && m.parts.some(isToolPart)),
+    recent.findLastIndex(
+      (m) => m.role === "assistant" && m.parts.some((p) => isToolPart(p) && BROWSE_TOOLS.has(toolNameOf(p))),
+    ),
+  ]);
   return recent
     .map((m, i) => ({
       id: m.id,
       role: m.role,
       metadata: (m.metadata ?? undefined) as TurnMetadata | undefined,
-      parts: (i === lastAssistant
+      parts: (keep.has(i)
         ? m.parts
         : m.parts.filter((p) => (p as { type?: string }).type === "text")) as GenieMessage["parts"],
     }))
     .filter((m) => m.parts.length > 0);
+}
+
+/**
+ * The spending limit the user has stated for the order now being built, read
+ * from their own messages by the search parser ("under 300", "250 ke andar").
+ * The latest statement wins, so the user can change their mind; a placed order
+ * ends it, so last week's "under 200" does not follow them around.
+ *
+ * Found by the evals: this number used to live only in the model's memory of
+ * the conversation, and once, with nothing under the limit in the city, the
+ * model showed a dearer order as if it fitted. Now code carries it into every
+ * preview (see buildToolSet), so an over-budget bill is always flagged as one.
+ */
+export function statedOrderBudget(
+  stored: StoredMessage[],
+  text: string,
+  read: (text: string) => number | null,
+): number | null {
+  let budget: number | null = null;
+  for (const m of stored) {
+    if (m.role === "user") {
+      const said = read(
+        m.parts
+          .map((p) => (p as { type?: string; text?: string }).text ?? "")
+          .join(" ")
+          .trim(),
+      );
+      if (said !== null) budget = said;
+    } else if (
+      m.parts.some(
+        (p) => isToolPart(p) && toolNameOf(p) === "place_order" && (p as { output?: ToolOutput }).output?.ok === true,
+      )
+    ) {
+      budget = null;
+    }
+  }
+  return read(text) ?? budget;
 }
 
 /**
@@ -171,7 +229,12 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
     user: () => getUser(deps.db, userId),
     now,
   });
-  const tools = buildToolSet(connection, gate);
+  const orderBudget = statedOrderBudget(
+    stored.filter((m) => m.id !== input.messageId),
+    text,
+    (t) => readRequest(catalogue, t).statedMaxPrice,
+  );
+  const tools = buildToolSet(connection, gate, { orderBudget });
   // clarify: no tools at all. Otherwise every tool is visible, and place_order is
   // guarded by the gate above: a model that reaches for it too early gets a refusal
   // that tells it what to do instead, which reads better than a tool that vanishes.
@@ -182,10 +245,16 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
   await saveMessages(deps.db, conversation.id, [userMessage as StoredMessage], startedAt);
   if (stored.length === 0) await setTitleIfNew(deps.db, conversation.id, text);
 
+  const cuisines = [
+    ...new Set(
+      catalogue.restaurants.filter((r) => r.isOpen && (!user.city || r.city === user.city)).map((r) => r.cuisine),
+    ),
+  ].sort();
+
   return {
     plan,
     instructions: buildInstructions(
-      { user, cart, pendingPreview, latestOrder: recentOrders[0] ?? null, now: startedAt },
+      { user, cart, pendingPreview, latestOrder: recentOrders[0] ?? null, now: startedAt, cuisines, orderBudget },
       plan,
     ),
     // A retried message (same id) is already in the stored history; it must not be shown to the model twice.
@@ -209,7 +278,7 @@ export function describeFailure(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   const status = (error as { statusCode?: number })?.statusCode;
   if (status === 429 || /quota|rate.?limit|resource.?exhausted/i.test(message)) {
-    return "GENIE_BUSY: Genie's AI model has used up its free quota for this minute. Nothing was ordered and your cart is safe. Please try again in a minute.";
+    return "GENIE_BUSY: Genie's AI model has used up its free quota for now. Nothing was ordered and your cart is safe. Please try again in a minute.";
   }
   if ((status && status >= 500) || /overloaded|high demand|unavailable|timed out|timeout/i.test(message)) {
     return "GENIE_BUSY: Genie's AI model is overloaded right now. Nothing was ordered and your cart is safe. Please try again in a moment.";

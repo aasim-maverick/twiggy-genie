@@ -358,6 +358,11 @@ const TEXT_FILTERS: ReadonlyArray<[RegExp, (m: RegExpExecArray, out: ParsedQuery
     /(?:\b(?:under|below|less than|within|upto|up to|max|maximum|not more than)|<=?)\s*(?:rs\.?|inr|rupees|₹)?\s*(\d{2,5})\b(?:\s*(?:rs\.?|inr|rupees|bucks))?/,
     (m, out) => void (out.maxPrice = Number(m[1])),
   ],
+  // The limit after the number: "250 ke andar", "150 or less", "300 tak", "400 max".
+  [
+    /(?:^|[^\d])(\d{2,5})\s*(?:rs\.?|inr|rupees|bucks)?\s*(?:ke andar|ke under|ke neeche|se kam|tak|or less|or under|or below|or lower|max|maximum)\b/,
+    (m, out) => void (out.maxPrice ??= Number(m[1])),
+  ],
   [
     /\b(?:non|not|less|no|low|without)[\s-]*(?:spicy|spice|teekha|tikha)\b|\b(?:mild|bland)\b/,
     (_m, out) => void (out.maxSpice = 2),
@@ -567,6 +572,8 @@ export interface RequestSignals {
   hasConstraints: boolean;
   /** Words that looked like a request for a thing Twiggy does not have ("pizza"). */
   unknownTerms: string[];
+  /** A spending limit stated in the text ("under 300", "250 ke andar"), or null. */
+  statedMaxPrice: number | null;
 }
 
 export function readRequest(catalogue: Catalogue, text: string): RequestSignals {
@@ -583,6 +590,7 @@ export function readRequest(catalogue: Catalogue, text: string): RequestSignals 
     namesSomething,
     hasConstraints,
     unknownTerms: q.ignoredTerms,
+    statedMaxPrice: q.fromText.maxPrice ?? null,
   };
 }
 

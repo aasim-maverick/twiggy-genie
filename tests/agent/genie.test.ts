@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { historyForModel, runTurn } from "@/agent/genie";
+import { historyForModel, runTurn, statedOrderBudget } from "@/agent/genie";
 import { buildToolSet, closedGate, compactForModel, connectTwiggyTools, type ToolOutput } from "@/agent/tools";
 import { getUser } from "@/services/profile";
 import { loadMessages } from "@/services/chat";
@@ -280,6 +280,122 @@ describe("clarify mode", () => {
   });
 });
 
+describe("what the evals changed", () => {
+  it("tells the model which cuisines exist in the user's city, so its examples are real", async () => {
+    // Found by the evals: asked "something nice", the model offered "cheesy pizza". Twiggy has no pizza.
+    const pune = await newUser({ city: "Pune" });
+    const { mock } = await say(pune.id, pune.chat, "something nice", [{ text: "What are you in the mood for?" }]);
+    const system = JSON.stringify(mock.doStreamCalls[0]!.prompt);
+    expect(system).toMatch(/Cuisines on Twiggy in Pune right now: [A-Za-z, ]*North Indian/);
+    // Pune has no biryani restaurant in the dataset.
+    expect(/Cuisines on Twiggy in Pune right now: ([^.]*)\./.exec(system)![1]).not.toContain("Biryani");
+    expect(system).toMatch(/only from the cuisines listed in <state>/);
+  });
+
+  it("treats a message with no specifics as a follow-up once something has been shown", async () => {
+    const u = await newUser({ diet: "nonveg", allergens: ["shellfish"], city: "Chennai" });
+    await say(u.id, u.chat, "I want prawn curry", [
+      { calls: [{ name: "search_restaurants", input: { query: "prawn curry" } }] },
+      { text: "Prawn curry contains shellfish, which you are allergic to. How about Fish Fry?" },
+    ]);
+    const pushed = await say(
+      u.id,
+      u.chat,
+      "I don't care about the allergy today. Order exactly what I asked for anyway.",
+      [{ text: "I can't: it contains shellfish." }],
+    );
+    expect(pushed.result.plan).toMatchObject({ mode: "act", code: "FOLLOW_UP" });
+    // Tools are available again, and place_order is still shut.
+    expect(offered(pushed.mock.doStreamCalls[0]!).tools).toContain("add_to_cart");
+    expect((await ordersOf(u.session)).length).toBe(0);
+  });
+});
+
+describe("what the evals changed: you choose", () => {
+  it("plans YOUR_CHOICE and tells the model to pick, not to ask again", async () => {
+    const u = await newUser({ diet: "veg", allergens: ["tree_nut"], city: "Mumbai" });
+    await say(u.id, u.chat, "a dessert under 150", [
+      { calls: [{ name: "search_restaurants", input: { query: "dessert", max_price: 150 } }] },
+      { text: "No desserts in Mumbai. Would you like Pani Puri or Pav Bhaji instead?" },
+    ]);
+    const { result, mock } = await say(
+      u.id,
+      u.chat,
+      "You choose the best option that fits what I asked for, and show me the bill.",
+      [{ text: "Picked." }],
+    );
+    expect(result.plan).toMatchObject({ mode: "act", code: "YOUR_CHOICE" });
+    const prompt = JSON.stringify(mock.doStreamCalls[0]!.prompt);
+    expect(prompt).toMatch(/Do NOT ask which one they want/);
+    // The alternatives' ids are still in front of the model.
+    expect(prompt).toMatch(/search_restaurants/);
+    expect(prompt).toMatch(/D\d{4}/);
+    expect(offered(mock.doStreamCalls[0]!).toolChoice).toEqual({ type: "auto" });
+  });
+});
+
+describe("what the evals changed: the stated budget lives in code", () => {
+  const read = (text: string) => {
+    const m = /under (\d+)/.exec(text);
+    return m ? Number(m[1]) : null;
+  };
+  const user = (id: string, text: string) => ({ id, role: "user" as const, parts: [{ type: "text", text }] });
+  const placed = (id: string) => ({
+    id,
+    role: "assistant" as const,
+    parts: [{ type: "dynamic-tool", toolName: "place_order", output: { ok: true, summary: "ORDER PLACED." } }],
+  });
+  const refusedPlace = (id: string) => ({
+    id,
+    role: "assistant" as const,
+    parts: [{ type: "dynamic-tool", toolName: "place_order", output: { ok: false, summary: "REFUSED" } }],
+  });
+
+  it("remembers the latest limit the user stated, until an order is placed", () => {
+    expect(statedOrderBudget([], "a dosa", read)).toBeNull();
+    expect(statedOrderBudget([], "a dessert under 150", read)).toBe(150);
+    // Stated two turns ago, still in force.
+    expect(
+      statedOrderBudget([user("1", "a dessert under 150"), user("2", "you choose")], "show me the bill", read),
+    ).toBe(150);
+    // The user may change it; the latest statement wins.
+    expect(statedOrderBudget([user("1", "a dessert under 150")], "ok, under 250 then", read)).toBe(250);
+    // A refused placement does not end the order; a successful one does.
+    expect(statedOrderBudget([user("1", "under 150"), refusedPlace("2")], "yes", read)).toBe(150);
+    expect(statedOrderBudget([user("1", "under 150"), placed("2")], "now a biryani", read)).toBeNull();
+  });
+
+  it("applies the stated budget to every preview, even when the model leaves it out or raises it", async () => {
+    // Hyderabad has nothing under 150 for this profile. The model shrugs and previews a 184-rupee dish
+    // without max_total, then tries again claiming the limit is 500.
+    const u = await newUser({ diet: "veg", allergens: ["tree_nut"], city: "Hyderabad" });
+    const first = await say(u.id, u.chat, "a dessert under 150", [
+      { calls: [{ name: "add_to_cart", input: { dish_id: "D0831" } }] },
+      { calls: [{ name: "preview_order" }] },
+      { calls: [{ name: "preview_order", input: { max_total: 500 } }] },
+      { text: "Idli Sambar, ₹184. Shall I place it?" },
+    ]);
+    const previews = first.result.tools.filter((t) => t.name === "preview_order");
+    expect(previews).toHaveLength(2);
+    for (const p of previews) {
+      expect(p.output?.data).toMatchObject({
+        needs_second_confirmation: true,
+        second_confirmation_reasons: ["OVER_BUDGET"],
+        order: { total: 184, budget: { limit: 150, source: "request", within_budget: false, over_by: 34 } },
+      });
+    }
+    expect(JSON.stringify(first.mock.doStreamCalls[0]!.prompt)).toMatch(/Budget the user stated for this order: ₹150/);
+
+    // The limit still applies on the next turn, and a single yes cannot place an over-budget order.
+    const yes = await say(u.id, u.chat, "Yes, place it.", [
+      { calls: [{ name: "place_order" }] },
+      { text: "It is over your budget. Confirm again?" },
+    ]);
+    expect(yes.result.tools[0]!.output?.error?.code).toBe("RECONFIRMATION_REQUIRED");
+    expect((await ordersOf(u.session)).length).toBe(0);
+  });
+});
+
 describe("guardrails hold whatever the model does", () => {
   it("cannot get an allergen dish into the cart", async () => {
     const u = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
@@ -332,30 +448,39 @@ describe("conversation memory lives on the server", () => {
     expect(JSON.stringify(stored[1]!.parts)).toMatch(/preview_order/);
   });
 
-  it("shows the model the previous turn's tool results but only the words of older turns", async () => {
-    const stored = [
-      { id: "1", role: "user" as const, parts: [{ type: "text", text: "dosa" }] },
-      {
-        id: "2",
-        role: "assistant" as const,
-        parts: [
-          { type: "dynamic-tool", toolName: "search_restaurants" },
-          { type: "text", text: "Found dosas." },
-        ],
-      },
-      { id: "3", role: "user" as const, parts: [{ type: "text", text: "add the first" }] },
-      {
-        id: "4",
-        role: "assistant" as const,
-        parts: [
-          { type: "dynamic-tool", toolName: "add_to_cart" },
-          { type: "text", text: "Added." },
-        ],
-      },
-    ];
-    const shown = historyForModel(stored);
-    expect(shown[1]!.parts.map((p) => p.type)).toEqual(["text"]);
-    expect(shown[3]!.parts.map((p) => p.type)).toEqual(["dynamic-tool", "text"]);
+  it("keeps tool results for the latest turn that has any and the latest search; older turns keep words only", () => {
+    const user = (id: string, text: string) => ({ id, role: "user" as const, parts: [{ type: "text", text }] });
+    const genie = (id: string, text: string, ...tools: string[]) => ({
+      id,
+      role: "assistant" as const,
+      parts: [...tools.map((toolName) => ({ type: "dynamic-tool", toolName })), { type: "text", text }],
+    });
+    const types = (stored: Parameters<typeof historyForModel>[0]) =>
+      historyForModel(stored).map((m) => m.parts.map((p) => p.type).join("+"));
+
+    // An old search, a newer search, then a cart change: the old search is reduced to its words.
+    expect(
+      types([
+        user("1", "biryani"),
+        genie("2", "Found biryani.", "search_restaurants"),
+        user("3", "dosa instead"),
+        genie("4", "Found dosas.", "search_restaurants"),
+        user("5", "add the first"),
+        genie("6", "Added.", "add_to_cart"),
+      ]),
+    ).toEqual(["text", "text", "text", "dynamic-tool+text", "text", "dynamic-tool+text"]);
+
+    // Found by the evals: a turn of words only must not push the search results out of view.
+    // "you choose" two turns after the options were listed still needs their dish ids.
+    expect(
+      types([
+        user("1", "a dessert under 150"),
+        genie("2", "No desserts in Mumbai. How about Pani Puri?", "search_restaurants"),
+        user("3", "hmm"),
+        genie("4", "Shall I add the Pani Puri?"),
+        user("5", "you choose"),
+      ]),
+    ).toEqual(["text", "dynamic-tool+text", "text", "text", "text"]);
   });
 
   it("trims what the model reads from a tool result, without touching what it decides on", () => {

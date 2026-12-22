@@ -29,6 +29,8 @@ export type PlanCode =
   | "NOTHING_TO_REFER_TO" // "make it two" with an empty cart and no context
   | "NO_SPECIFICS" // "something nice": nothing to search for
   | "QUESTION_ALREADY_ASKED" // would have asked, but one question is the budget
+  | "FOLLOW_UP" // nothing new named, but it answers what Genie just showed
+  | "YOUR_CHOICE" // "you choose": the user handed the decision to Genie
   | "ACTIONABLE"; // everything else
 
 export interface PendingPreview {
@@ -297,6 +299,14 @@ const ASKS_FOR_A_PICK =
 const OTHER_BUSINESS =
   /\b(?:track|status|where(?:'s| is)?|kahan|kab|cancel|refund|cart|basket|total|bill|preview|checkout|check out|pay|payment|profile|address|budget|allerg|diet|help|hi|hello|hey|namaste|thanks|thank you|who are you|what can you)\b/;
 
+/** The user hands the decision over: "you choose", "surprise me", "aap hi bata do". */
+const HANDS_OVER =
+  /\b(?:you (?:choose|pick|decide|select)|(?:choose|pick|decide) for me|your (?:pick|choice|call)|surprise me|up to you|you tell me|anything (?:works|is fine|will do|goes)|whatever (?:you|is best|works|is good)|dealer'?s choice|aap (?:hi )?(?:bata|chun|dekh)|tum (?:hi )?(?:bata|chun|dekh)|kuch bhi)\b/;
+
+export function isHandingOver(text: string): boolean {
+  return HANDS_OVER.test(words(text).join(" "));
+}
+
 export function isVagueFoodRequest(text: string, hasSpecifics: boolean): boolean {
   if (hasSpecifics) return false;
   const t = words(text).join(" ");
@@ -374,13 +384,49 @@ export function planTurn(s: TurnSignals): TurnPlan {
         allowPlaceOrder: false,
         directive:
           "The user's message refers to something that does not exist yet: their cart is empty and nothing has been suggested or ordered. " +
-          "Do not guess. Ask ONE short, friendly question to find out what they would like to order.",
+          "Do not guess. Ask ONE short, friendly question to find out what they would like to order. " +
+          "If you mention examples, take them only from the cuisines listed in <state>.",
       };
     }
   }
 
-  /* 4. Wants food, but gave nothing to search for. Ask once; never twice. */
+  /* 4. "You choose." The decision is Genie's now, so answering with another question, or the same list
+        again, is the one thing it must not do. Found by the evals: offered three alternatives and told
+        "you choose", the model apologised and offered the same three again. */
+  if (isHandingOver(s.text)) {
+    return {
+      mode: "act",
+      code: "YOUR_CHOICE",
+      reason:
+        "The user left the choice to Genie, so Genie picks, builds the cart and shows the bill instead of asking again.",
+      allowPlaceOrder: false,
+      directive:
+        "The user has handed the choice to you. Do NOT ask which one they want and do NOT list options again. " +
+        "Choose ONE option now: if you offered alternatives earlier, take the best of those; otherwise search with their profile and whatever they asked for earlier. " +
+        "It must still respect everything they asked for that can be respected (budget, diet, allergens, delivery time). " +
+        "Use only dish ids that a tool result gave you; if you no longer have the id, search again. " +
+        "Then add_to_cart, preview_order and present the bill. If your pick is not exactly what they first asked for, say so in one clause " +
+        '("no desserts in Mumbai, so I chose ..."). Their yes is still required before anything is placed.',
+    };
+  }
+
+  /* 5. Wants food, but gave nothing to search for. Ask once; never twice. */
   if (isVagueFoodRequest(s.text, s.hasSpecifics)) {
+    // Mid-conversation, a message with no specifics of its own ("order what I asked for", "get me that then")
+    // is a reply to what Genie just showed, not a fresh request with nothing to go on. Asking "what would you
+    // like?" at that point would be starting over.
+    if (s.previousTurnShowedSomething) {
+      return {
+        mode: "act",
+        code: "FOLLOW_UP",
+        reason:
+          "The message names nothing new, but it follows something Genie just showed or did, so it is read as a reply to that.",
+        allowPlaceOrder: false,
+        directive:
+          "The user's message names nothing new. Read it as a reply to what you showed or did in your previous message and carry on from there. " +
+          "Do not start over with a question about what they want. Every safety rule still applies: if what they are asking for was refused, it stays refused.",
+      };
+    }
     if (s.previousTurnWasQuestion) {
       return {
         mode: "act",
@@ -401,11 +447,12 @@ export function planTurn(s: TurnSignals): TurnPlan {
       allowPlaceOrder: false,
       directive:
         "The user wants food but has not said what. Do not guess and do not list options. Ask ONE short question that helps most " +
-        "(for example: what are they in the mood for, a cuisine or dish, or a budget). You may mention one or two examples. Nothing else.",
+        "(for example: what are they in the mood for, a cuisine or dish, or a budget). You may mention one or two examples, " +
+        "taken only from the cuisines listed in <state> as available in their city. Nothing else.",
     };
   }
 
-  /* 5. Everything else: go and do it. */
+  /* 6. Everything else: go and do it. */
   return {
     mode: "act",
     code: "ACTIONABLE",

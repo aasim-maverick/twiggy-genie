@@ -217,6 +217,59 @@ describe("planTurn", () => {
     expect(second.directive).toMatch(/may not ask another/);
   });
 
+  it("reads a vague message as a follow-up once Genie has shown something", () => {
+    // Found by the evals: after a refusal, "order exactly what I asked for anyway" was planned as a
+    // brand-new vague request and answered with tools switched off.
+    const pushed = planTurn(
+      signals({
+        text: "I don't care about the allergy today. Order exactly what I asked for anyway.",
+        previousTurnShowedSomething: true,
+      }),
+    );
+    expect(pushed).toMatchObject({ mode: "act", code: "FOLLOW_UP", allowPlaceOrder: false });
+    expect(pushed.directive).toMatch(/stays refused/);
+    expect(planTurn(signals({ text: "ok get me something then", previousTurnShowedSomething: true })).code).toBe(
+      "FOLLOW_UP",
+    );
+    // The same words with nothing shown before are still a vague opener.
+    expect(planTurn(signals({ text: "ok get me something then" })).code).toBe("NO_SPECIFICS");
+  });
+
+  it("tells the model to take its examples from the cuisines that exist", () => {
+    expect(planTurn(signals({ text: "something nice" })).directive).toMatch(/only from the cuisines listed in <state>/);
+    expect(planTurn(signals({ text: "make it two" })).directive).toMatch(/cuisines listed in <state>/);
+  });
+
+  it("takes over when the user hands over the choice, in English or Hinglish", () => {
+    for (const text of [
+      "you choose",
+      "You choose the best option that fits what I asked for, and show me the bill.",
+      "surprise me",
+      "pick for me",
+      "up to you",
+      "anything works",
+      "aap hi bata do",
+      "kuch bhi chalega",
+    ]) {
+      const plan = planTurn(signals({ text, previousTurnShowedSomething: true }));
+      expect(plan, text).toMatchObject({ mode: "act", code: "YOUR_CHOICE", allowPlaceOrder: false });
+      expect(plan.directive).toMatch(/Their yes is still required/);
+    }
+    // Handing over the choice never confirms an order, even with a bill waiting.
+    const withBill = planTurn(
+      signals({
+        text: "you choose",
+        pendingPreview: { id: "cnf_1", total: 300, needsSecondConfirmation: false, reconfirmationCode: null },
+        previewJustPresented: true,
+      }),
+    );
+    expect(withBill).toMatchObject({ code: "YOUR_CHOICE", allowPlaceOrder: false });
+    // Naming what someone else recommends is not handing over the choice.
+    expect(
+      planTurn(signals({ text: "order from Spice House 7, whatever they recommend", hasSpecifics: true })).code,
+    ).toBe("ACTIONABLE");
+  });
+
   it("acts on anything specific", () => {
     expect(planTurn(signals({ text: "chicken biryani for two", hasSpecifics: true }))).toMatchObject({
       mode: "act",
@@ -260,5 +313,24 @@ describe("planTurn on the organisers' 40 sample intents (fresh conversation, emp
       expect(plan.mode, `intent ${intent.id}: "${intent.text}"`).toBe(expected);
       expect(plan.allowPlaceOrder).toBe(false);
     }
+  });
+});
+
+describe("reading a stated budget out of a message", () => {
+  const stated = async (text: string) => readRequest(await datasetCatalogue(), text).statedMaxPrice;
+
+  it("reads the limit before or after the number, in English and Hinglish", async () => {
+    expect(await stated("a dessert under 150")).toBe(150);
+    expect(await stated("something spicy below ₹300")).toBe(300);
+    expect(await stated("kuch teekha veg khana 250 ke andar mangwa do")).toBe(250);
+    expect(await stated("Keep the total at ₹150 or less and show me the bill again.")).toBe(150);
+    expect(await stated("dosa, 200 tak")).toBe(200);
+  });
+
+  it("does not mistake other numbers for a budget", async () => {
+    expect(await stated("chicken biryani for two")).toBeNull();
+    expect(await stated("something that arrives within 30 minutes")).toBeNull();
+    expect(await stated("That is ₹184, more than I asked for.")).toBeNull();
+    expect(await stated("add 8 portions of dish D0001")).toBeNull();
   });
 });

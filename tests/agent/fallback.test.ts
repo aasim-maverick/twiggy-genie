@@ -1,7 +1,7 @@
 import type { LanguageModelV4, LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import { generateText, simulateReadableStream, streamText } from "ai";
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetModelHealth, withFallback } from "@/agent/fallback";
+import { describe as describeFailure, resetModelHealth, retryHintMs, withFallback } from "@/agent/fallback";
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
@@ -149,5 +149,24 @@ describe("withFallback", () => {
     const model = withFallback([fake("a", () => "ok"), fake("b", () => "ok")]);
     expect(model.modelId).toBe("a");
     expect(model.specificationVersion).toBe("v4");
+  });
+});
+
+describe("how long a rate-limited model is rested", () => {
+  it("reads per-minute and per-day retry hints", () => {
+    expect(retryHintMs("You exceeded your current quota. Please retry in 34.2s.")).toBe(34_200);
+    // Seen in the eval run: the daily limit of 20 requests on the free tier.
+    expect(retryHintMs("Requests per day limit exceeded. Please retry in 14h36m55.08620315s.")).toBe(52_615_087);
+    expect(retryHintMs("Please retry in 2m5s.")).toBe(125_000);
+    expect(retryHintMs("Please retry in 250ms.")).toBeNull();
+    expect(retryHintMs("quota exceeded")).toBeNull();
+  });
+
+  it("rests a model that is out for the day for an hour, not for the seconds part of the hint", () => {
+    const perMinute = Object.assign(new Error("quota. Please retry in 12s."), { statusCode: 429 });
+    const perDay = Object.assign(new Error("quota. Please retry in 14h36m55.08s."), { statusCode: 429 });
+    expect(describeFailure(perMinute)).toEqual({ reason: "rate limited", restMs: 13_000 });
+    expect(describeFailure(perDay)).toEqual({ reason: "rate limited", restMs: 3_600_000 });
+    expect(describeFailure(Object.assign(new Error("quota"), { statusCode: 429 })).restMs).toBe(31_000);
   });
 });

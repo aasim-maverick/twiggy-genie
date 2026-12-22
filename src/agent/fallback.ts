@@ -25,17 +25,38 @@ export interface FallbackOptions {
   now?: () => number;
 }
 
+/**
+ * A healthy Flash-Lite call starts answering in one to three seconds. In the eval runs on the free tier,
+ * calls that had not started by six seconds almost never started by ten either, so waiting longer only
+ * made slow turns slower. GENIE_FIRST_TOKEN_MS overrides it.
+ */
+export const DEFAULT_FIRST_CONTENT_MS = 6_000;
+
 /** Shared across requests in one server instance: a model that is rate-limited for one user is rate-limited for all. */
 const restingUntil = new Map<string, number>();
 
 export const resetModelHealth = () => restingUntil.clear();
 
-function describe(err: unknown): { reason: string; restMs: number } {
+/**
+ * How long the provider asked us to wait, in milliseconds. A per-minute limit says "retry in 12.5s";
+ * a per-day limit says "retry in 14h36m55s". Reading only the seconds of the second form (as this
+ * code first did) rests the model for a minute and then knocks on a door that stays shut all day.
+ */
+export function retryHintMs(message: string): number | null {
+  const m = /retry in\s+(?:(\d+)h)?\s*(?:(\d+)m(?!s))?\s*(?:([\d.]+)s)?/i.exec(message);
+  if (!m || (m[1] === undefined && m[2] === undefined && m[3] === undefined)) return null;
+  return Math.ceil((Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0)) * 1000);
+}
+
+/** A model that is out of its daily quota is skipped for this long before it is tried again. */
+const LONGEST_REST_MS = 60 * 60_000;
+
+export function describe(err: unknown): { reason: string; restMs: number } {
   const message = err instanceof Error ? err.message : String(err);
   const status = (err as { statusCode?: number })?.statusCode;
   if (status === 429 || /quota|rate.?limit|resource.?exhausted/i.test(message)) {
-    const wait = /retry in ([\d.]+)s/i.exec(message);
-    return { reason: "rate limited", restMs: Math.min(120_000, Math.ceil(Number(wait?.[1] ?? 30) * 1000) + 1000) };
+    const hint = retryHintMs(message) ?? 30_000;
+    return { reason: "rate limited", restMs: Math.min(LONGEST_REST_MS, hint + 1000) };
   }
   if (/timed out|timeout|aborted/i.test(message)) return { reason: "no answer in time", restMs: 90_000 };
   if ((status && status >= 500) || /overloaded|high demand|unavailable/i.test(message))
@@ -53,7 +74,7 @@ export function withFallback(
   options: FallbackOptions = {},
 ): LanguageModelV4 & { used: () => string[] } {
   if (models.length === 0) throw new Error("withFallback needs at least one model");
-  const firstContentMs = options.firstContentMs ?? 10_000;
+  const firstContentMs = options.firstContentMs ?? DEFAULT_FIRST_CONTENT_MS;
   const retryAfterMs = options.retryAfterMs ?? 1500;
   const now = options.now ?? Date.now;
   const used: string[] = [];

@@ -41,7 +41,8 @@ The <state> block below is current: the user's diet, allergens, default budget, 
 
 # When you cannot give them what they asked for
 - If search finds nothing orderable, say so plainly and give the reason from no_match and notes (not available in their city, every match contains their allergen, a filter is too tight, the restaurant is closed). Never bend a constraint to make something fit.
-- Then offer what "alternatives" lists, clearly as alternatives. Do not add an alternative to the cart until the user agrees.
+- Then offer what "alternatives" lists, clearly as alternatives. Do not add an alternative to the cart until the user agrees. "You choose", "whatever is closest" or "any of those" IS agreement: pick the best alternative, add it, preview it, and say in one clause that it is an alternative to what they first asked for.
+- Only ever pass a dish id or restaurant id that a tool result gave you in this conversation. If you no longer have the id of something you mentioned earlier, search again; never guess an id.
 - If add_to_cart refuses a dish, explain why in one line and offer the safe alternatives it returned.
 - If a restaurant match is "close_name", say exactly which restaurant you found instead ("I couldn't find Spice House 7; the closest is Dosa Junction 7") so the user can correct you.
 - If the user mentions an allergy Twiggy has no label for, tell them you cannot verify it.
@@ -78,6 +79,10 @@ export interface PromptState {
   pendingPreview: PendingPreview | null;
   latestOrder: OrderView | null;
   now: Date;
+  /** Cuisines with at least one open restaurant in the user's city. Keeps Genie's examples real. */
+  cuisines?: string[];
+  /** The limit the user stated for the order being built, or null. Enforced on every preview in code. */
+  orderBudget?: number | null;
 }
 
 export function describeState(s: PromptState): string {
@@ -91,6 +96,19 @@ export function describeState(s: PromptState): string {
       (u.allergenNotes.length ? ` | also mentioned (cannot be verified): ${u.allergenNotes.join(", ")}` : "") +
       ` | default budget per order: ${u.defaultBudget != null ? rupees(u.defaultBudget) : "none"} | delivers to: ${where}`,
   ];
+
+  if (s.cuisines?.length) {
+    lines.push(
+      `Cuisines on Twiggy in ${u.city ?? "their city"} right now: ${s.cuisines.join(", ")}. Nothing else is available there, so never suggest another cuisine (no pizza, no burgers).`,
+    );
+  }
+
+  if (s.orderBudget != null) {
+    lines.push(
+      `Budget the user stated for this order: ${rupees(s.orderBudget)}. It is applied to every preview_order for you, and a preview above it comes back flagged OVER_BUDGET. ` +
+        "Search within it. If nothing fits, say so plainly and name the cheapest option and its price; never present an order above it as if it fitted.",
+    );
+  }
 
   if (s.cart.is_empty) {
     lines.push("Cart: empty");

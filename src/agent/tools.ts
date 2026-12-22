@@ -97,8 +97,19 @@ async function callTwiggy(client: Client, name: string, args: Record<string, unk
  *    the user again" challenge by simply calling it a second time;
  *  - the reconfirmation code is supplied only if it already existed when the
  *    turn began, which means a human turn happened after it was issued.
+ *
+ * A second, smaller guard rides along: the budget the user stated for this
+ * order ("under 300"). The model is asked to pass it to preview_order, and
+ * usually does. "Usually" is not good enough for money, so the wrapper passes
+ * it regardless, and never lets the model raise it. A preview above it comes
+ * back flagged OVER_BUDGET and placing it needs a second yes.
  */
-export function buildToolSet(conn: TwiggyConnection, gate: PlaceOrderGate): ToolSet {
+export function buildToolSet(
+  conn: TwiggyConnection,
+  gate: PlaceOrderGate,
+  options: { orderBudget?: number | null } = {},
+): ToolSet {
+  const orderBudget = options.orderBudget ?? null;
   const tools: ToolSet = {};
   for (const def of conn.definitions) {
     tools[def.name] = dynamicTool({
@@ -125,6 +136,14 @@ export function buildToolSet(conn: TwiggyConnection, gate: PlaceOrderGate): Tool
           args = {
             confirmation_id: gate.confirmationId,
             ...(gate.reconfirmationCode ? { reconfirmation_code: gate.reconfirmationCode } : {}),
+          };
+        }
+
+        if (def.name === "preview_order" && orderBudget !== null) {
+          const asked = Number(args.max_total);
+          args = {
+            ...args,
+            max_total: Number.isFinite(asked) && asked > 0 ? Math.min(asked, orderBudget) : orderBudget,
           };
         }
 
