@@ -8,7 +8,9 @@ Twiggy is a food delivery app in 6 Indian cities. This repository contains three
 - **Twiggy MCP server**: a remote MCP endpoint at `/mcp`, authenticated per user, so Claude, ChatGPT, Cursor or any MCP client can order food.
 - **Genie**: Twiggy's own web chat agent, built on the same MCP tools.
 
-> Work in progress. This README grows with each layer; the full guide (test token, MCP client setup, eval results, architecture) lands as those pieces ship.
+**Live:** https://twiggy-genie-ashy-beta.vercel.app (MCP endpoint: `https://twiggy-genie-ashy-beta.vercel.app/mcp`, API reference: `/api/docs`)
+
+> Work in progress. This README grows with each layer; eval results and the architecture document land as those pieces ship.
 
 ## Status
 
@@ -19,7 +21,8 @@ Twiggy is a food delivery app in 6 Indian cities. This repository contains three
 | Commerce API (search, menus, carts, orders, simulator) | done |
 | MCP server at `/mcp` | done |
 | Deployment (Vercel + Neon) | done |
-| Genie agent and web app | next |
+| Genie agent (policy, confirmation gate, streaming chat API) | done |
+| Genie web app | next |
 | Evals | planned |
 
 ## Run it
@@ -34,6 +37,18 @@ pnpm dev
 ```
 
 ## Get a test token
+
+Against the live deployment:
+
+```bash
+curl -X POST https://twiggy-genie-ashy-beta.vercel.app/api/eval/token \
+  -H 'content-type: application/json' \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+```
+
+Use the returned token as the bearer token for `https://twiggy-genie-ashy-beta.vercel.app/mcp`. The examples below use `localhost:3000`; replace it with the live URL to try them without installing anything.
+
+### Details
 
 `POST /api/eval/token` creates a fresh user with the profile you send and returns a bearer token for it. No sign-up or credentials needed. Every call creates a new, isolated user.
 
@@ -114,6 +129,32 @@ claude mcp add --transport http twiggy http://localhost:3000/mcp --header "Autho
 
 Every tool has typed input and output schemas. Successful results carry `structuredContent` plus a text summary; refusals come back as `isError` results with a stable code (`ALLERGEN_CONFLICT`, `RESTAURANT_CLOSED`, `INVALID_CONFIRMATION`, `RECONFIRMATION_REQUIRED`...), an explanation and structured details. No tool takes a user id, a delivery address or a price, and no tool can edit the profile.
 
+## Genie, Twiggy's own agent
+
+Genie orders through the same MCP tools as any other assistant. What makes it trustworthy is decided in code, not in its prompt:
+
+| Question | Who decides | How |
+|---|---|---|
+| Ask a clarifying question, or act? | `src/agent/policy.ts` | A pure function picks a mode from the conversation state and from whether the search parser finds anything actionable in the message. In clarify mode the model is given no tools, so it can only ask. One question at most: a turn after a question cannot be another question. |
+| May it place the order now? | `src/agent/tools.ts` | `place_order` is gated. It runs only on a turn where the user gave a clean yes to a waiting preview, always with that preview's id (the model's argument is discarded), and at most once per turn. |
+| Second confirmation above ₹2,000 | gate + server | The reconfirmation code is supplied only if it existed before the turn began, so a human reply must come in between. |
+| Is this dish safe? Is the restaurant open? | the services | Same checks as every other client. |
+
+Talk to it from the terminal (needs `GEMINI_API_KEY`; uses a throwaway in-memory database):
+
+```bash
+pnpm genie --diet veg --allergens peanut --budget 500 \
+  "order something spicy under 300 that arrives in 30 minutes, no peanuts" "make it two" "yes" "yes"
+pnpm genie "something nice"      # asks one clarifying question
+pnpm genie "make it two"         # nothing to refer to: asks what you mean
+```
+
+Each turn prints the policy decision and why, every tool call with its result, the reply, and the time and tokens it took.
+
+Over HTTP, `POST /api/chat` with `{ "id": "<conversation id>", "message": { "role": "user", "parts": [{ "type": "text", "text": "..." }] } }` streams the reply as server-sent events: text deltas, each tool call with its input and output, and metadata saying why Genie asked or acted. The server keeps the conversation; clients send only the new message.
+
+Models are tried in order (`GENIE_MODELS`, default Gemini Flash-Lite first). If one is rate-limited, overloaded or silent for 10 seconds, the same call is replayed on the next before anything has been streamed.
+
 ## Order something over the REST API
 
 ```bash
@@ -172,6 +213,7 @@ With the server running, open `/api/docs` for the interactive reference, or fetc
 - `src/domain` also holds the search engine, the order lifecycle and the budget rules, all pure.
 - `src/services`: sign-up and login (scrypt password hashing), sessions and access tokens (stored only as hashes), profiles, a Postgres-backed rate limiter, the catalogue, the cart and orders.
 - `src/contracts`: Zod schemas of every response, shared by the REST docs and the MCP tools, and checked against the code at compile time.
+- `src/agent`: Genie. The turn policy, the confirmation gate over the MCP tools, the prompt, the model fallback chain and the turn loop.
 - `src/mcp`: the MCP server. A tool catalogue whose handlers are single calls into the services, a per-user server factory, and the stateless `/mcp` endpoint.
 - `src/api`: the Commerce API on Hono, mounted under `/api`, with OpenAPI generated from the same Zod schemas that validate requests.
-- `tests`: Vitest suite running against real in-memory Postgres, 353 tests, including an official MCP client driving `/mcp` end to end.
+- `tests`: Vitest suite running against real in-memory Postgres, 484 tests, including an official MCP client driving `/mcp` end to end and a scripted model that tries to order without consent.

@@ -1,3 +1,4 @@
+import type { ResolvedModel } from "@/agent/model";
 import { createApi } from "@/api/app";
 import { createTestDb, type TestDb } from "./db";
 
@@ -18,10 +19,10 @@ export interface CallOptions {
 }
 
 /** The real API on a fresh in-memory database. Requests go through `app.request`, no network. */
-export async function createTestApi(): Promise<TestApi> {
+export async function createTestApi(options: { genieModel?: () => ResolvedModel } = {}): Promise<TestApi> {
   const t = await createTestDb();
   const clock = { now: new Date("2026-12-21T12:00:00Z") };
-  const app = createApi({ db: async () => t.db, now: () => clock.now });
+  const app = createApi({ db: async () => t.db, now: () => clock.now, genieModel: options.genieModel });
 
   const call: TestApi["call"] = (method, path, opts = {}) => {
     const headers: Record<string, string> = { ...opts.headers };

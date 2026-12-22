@@ -252,14 +252,14 @@ export const TOOLS: ToolSpec[] = [
       "a confirmation_id. This does NOT place the order and spends nothing. " +
       "You MUST show this preview to the user and get an explicit yes before calling place_order. " +
       "The confirmation_id is single use, expires after a few minutes, and stops working if the cart changes (then call preview_order again). " +
-      'If the user gave a budget for this order ("under 300"), pass it as max_total.',
+      'If the user gave a budget for this order ("under 300"), pass it as max_total. Never invent a max_total the user did not state.',
     input: {
       max_total: z
         .number()
         .positive()
         .optional()
         .describe(
-          "A spending limit in rupees the user stated for THIS order. Overrides their default budget. Leave out if they did not state one.",
+          'A spending limit in rupees the user stated for THIS order ("under 300" -> 300). It can only tighten their default budget, never raise it. Leave out if they did not state one.',
         ),
     },
     output: PreviewSchema,

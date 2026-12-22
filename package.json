@@ -16,13 +16,17 @@
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
-    "db:deploy": "tsx --env-file-if-exists=.env scripts/deploy-db.ts"
+    "db:deploy": "tsx --env-file-if-exists=.env scripts/deploy-db.ts",
+    "genie": "tsx scripts/genie.ts"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.148",
+    "@ai-sdk/provider": "^4.0.43",
     "@electric-sql/pglite": "^0.6.4",
     "@hono/zod-openapi": "^1.6.5",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@scalar/hono-api-reference": "^0.12.34",
+    "ai": "^7.1.17",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.5",
     "next": "16.5.3",

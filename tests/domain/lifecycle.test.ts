@@ -110,14 +110,26 @@ describe("money rules", () => {
     expect(evaluateBudget(500, undefined, 500).within_budget).toBe(true);
   });
 
-  it("lets a limit stated for this order override the profile, in both directions", () => {
+  it("lets a limit stated for this order tighten the profile budget", () => {
     expect(evaluateBudget(343, 300, 500)).toMatchObject({
       limit: 300,
       source: "request",
       within_budget: false,
       over_by: 43,
     });
-    expect(evaluateBudget(686, 800, 500)).toMatchObject({ limit: 800, source: "request", within_budget: true });
+    expect(evaluateBudget(343, 300, null)).toMatchObject({ limit: 300, source: "request", within_budget: false });
+  });
+
+  it("never lets a limit stated for this order LOOSEN the profile budget", () => {
+    // An agent passing max_total: 800 must not make a ₹686 order look fine against a ₹500 budget.
+    expect(evaluateBudget(686, 800, 500)).toMatchObject({
+      limit: 500,
+      source: "profile",
+      within_budget: false,
+      over_by: 186,
+    });
+    expect(evaluateBudget(686, 100_000, 500).within_budget).toBe(false);
+    expect(evaluateBudget(450, 800, 500)).toMatchObject({ limit: 500, source: "profile", within_budget: true });
   });
 
   it("asks again strictly above ₹2,000", () => {

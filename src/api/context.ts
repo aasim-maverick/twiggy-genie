@@ -1,3 +1,4 @@
+import type { ResolvedModel } from "@/agent/model";
 import type { Db } from "@/db/client";
 import type { AuthContext } from "@/services/auth";
 
@@ -5,6 +6,8 @@ import type { AuthContext } from "@/services/auth";
 export interface ApiDeps {
   db: () => Promise<Db>;
   now?: () => Date;
+  /** Tests inject a scripted language model for Genie here. Production resolves it from the environment. */
+  genieModel?: () => ResolvedModel;
 }
 
 export type ApiEnv = {
@@ -13,5 +16,8 @@ export type ApiEnv = {
     now: Date;
     /** Set by `requireAuth`. Only read it in routes behind that middleware. */
     auth: AuthContext;
+    genieModel?: ResolvedModel;
+    /** A live clock (unlike `now`, which is frozen for the request). For things that measure elapsed time. */
+    clock: () => Date;
   };
 };

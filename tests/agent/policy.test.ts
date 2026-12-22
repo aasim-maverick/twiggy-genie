@@ -1,0 +1,230 @@
+import { describe, expect, it } from "vitest";
+import {
+  isAffirmative,
+  isBareReference,
+  isNegative,
+  isVagueFoodRequest,
+  planTurn,
+  type TurnSignals,
+} from "@/agent/policy";
+import { loadIntents } from "@/db/dataset";
+import { readRequest } from "@/domain";
+import { datasetCatalogue } from "../helpers/catalogue";
+
+const preview = { id: "cnf_x", total: 343, needsSecondConfirmation: false, reconfirmationCode: null };
+
+const signals = (over: Partial<TurnSignals>): TurnSignals => ({
+  text: "",
+  pendingPreview: null,
+  cartEmpty: true,
+  hasPastOrders: false,
+  hasSpecifics: false,
+  previousTurnWasQuestion: false,
+  previousTurnShowedSomething: false,
+  ...over,
+});
+
+describe("isAffirmative: only a clean yes counts", () => {
+  it.each([
+    "yes",
+    "Yes!",
+    "yep",
+    "ok",
+    "okay go ahead",
+    "sure",
+    "confirm",
+    "yes please",
+    "place the order",
+    "place it",
+    "go ahead",
+    "do it",
+    "sounds good",
+    "haan",
+    "haan kar do",
+    "theek hai",
+    "ji haan",
+    "order kar do",
+    "bilkul",
+    "Yes, place the order please.",
+  ])("%s", (text) => expect(isAffirmative(text)).toBe(true));
+
+  it.each([
+    "yes but make it two",
+    "ok add one more",
+    "yes, and also a gulab jamun",
+    "sure, but remove the dosa",
+    "no",
+    "not yet",
+    "nahi",
+    "wait",
+    "yes or no?",
+    "what is the total?",
+    "can you place it?",
+    "make it two",
+    "order",
+    "the order",
+    "",
+    "yes I would like to change the address to 221B Baker Street and then place it right away thanks",
+  ])("not a yes: %s", (text) => expect(isAffirmative(text)).toBe(false));
+});
+
+describe("isNegative", () => {
+  it.each(["no", "No thanks", "nahi", "cancel it", "don't place it", "not now", "rehne do"])("%s", (t) =>
+    expect(isNegative(t)).toBe(true),
+  );
+  it.each([
+    "no peanuts",
+    "no, make it two",
+    "yes",
+    "nothing spicy please",
+    "I have no idea what to eat today honestly",
+  ])("not a plain no: %s", (t) => expect(isNegative(t)).toBe(false));
+});
+
+describe("isBareReference", () => {
+  it.each([
+    "make it two",
+    "Make it 2",
+    "same again",
+    "the usual",
+    "one more",
+    "that one",
+    "the second one",
+    "remove it",
+    "double it",
+    "ok make that three",
+    "wahi",
+    "ek aur",
+  ])("%s", (t) => expect(isBareReference(t)).toBe(true));
+  it.each(["masala dosa", "order a biryani", "something spicy", "yes", "where is my order"])(
+    "not a reference: %s",
+    (t) => expect(isBareReference(t)).toBe(false),
+  );
+});
+
+describe("isVagueFoodRequest", () => {
+  it.each([
+    "something nice",
+    "I'm hungry",
+    "order food",
+    "get me something to eat",
+    "I want lunch",
+    "kuch khana hai",
+    "anything",
+  ])("%s", (t) => expect(isVagueFoodRequest(t, false)).toBe(true));
+
+  it("is never vague when the search reader found specifics", () => {
+    expect(isVagueFoodRequest("order something spicy", true)).toBe(false);
+  });
+
+  it.each(["recommend something", "what's good here?", "surprise me", "you pick"])(
+    "asking Genie to choose is actionable: %s",
+    (t) => expect(isVagueFoodRequest(t, false)).toBe(false),
+  );
+
+  it.each(["where is my order", "cancel my order", "what's in my cart", "hi", "thanks", "what can you do", "track it"])(
+    "other business: %s",
+    (t) => expect(isVagueFoodRequest(t, false)).toBe(false),
+  );
+});
+
+describe("planTurn", () => {
+  it("unlocks place_order only for a clean yes to a waiting preview", () => {
+    const plan = planTurn(signals({ text: "yes", pendingPreview: preview, cartEmpty: false }));
+    expect(plan).toMatchObject({ mode: "confirm", code: "CONFIRMED", allowPlaceOrder: true });
+  });
+
+  it("does not unlock on yes when no preview is waiting", () => {
+    expect(planTurn(signals({ text: "yes" }))).toMatchObject({ mode: "act", allowPlaceOrder: false });
+  });
+
+  it("does not unlock on a qualified yes", () => {
+    const plan = planTurn(signals({ text: "yes but make it two", pendingPreview: preview, cartEmpty: false }));
+    expect(plan).toMatchObject({ mode: "act", allowPlaceOrder: false });
+  });
+
+  it("marks the second yes of a high-value order", () => {
+    const plan = planTurn(
+      signals({
+        text: "yes",
+        cartEmpty: false,
+        pendingPreview: { ...preview, total: 3430, needsSecondConfirmation: true, reconfirmationCode: "rc_1" },
+      }),
+    );
+    expect(plan).toMatchObject({ mode: "confirm", code: "CONFIRMED_AGAIN", allowPlaceOrder: true });
+  });
+
+  it("treats a no as a decline, never as a confirmation", () => {
+    const plan = planTurn(signals({ text: "no", pendingPreview: preview, cartEmpty: false }));
+    expect(plan).toMatchObject({ mode: "act", code: "DECLINED", allowPlaceOrder: false });
+  });
+
+  it('asks when "make it two" has nothing to refer to', () => {
+    expect(planTurn(signals({ text: "make it two" }))).toMatchObject({
+      mode: "clarify",
+      code: "NOTHING_TO_REFER_TO",
+      allowPlaceOrder: false,
+    });
+  });
+
+  it('acts on "make it two" when there is a cart, a preview, or something just shown', () => {
+    expect(planTurn(signals({ text: "make it two", cartEmpty: false })).mode).toBe("act");
+    expect(planTurn(signals({ text: "make it two", previousTurnShowedSomething: true })).mode).toBe("act");
+  });
+
+  it('lets "the usual" through only when there is an order history', () => {
+    expect(planTurn(signals({ text: "the usual" })).mode).toBe("clarify");
+    expect(planTurn(signals({ text: "the usual", hasPastOrders: true })).mode).toBe("act");
+    // a past order does not give "make it two" a meaning
+    expect(planTurn(signals({ text: "make it two", hasPastOrders: true })).mode).toBe("clarify");
+  });
+
+  it("asks once for a vague request, then must act", () => {
+    const first = planTurn(signals({ text: "something nice" }));
+    expect(first).toMatchObject({ mode: "clarify", code: "NO_SPECIFICS" });
+    const second = planTurn(signals({ text: "anything, I'm hungry", previousTurnWasQuestion: true }));
+    expect(second).toMatchObject({ mode: "act", code: "QUESTION_ALREADY_ASKED" });
+    expect(second.directive).toMatch(/may not ask another/);
+  });
+
+  it("acts on anything specific", () => {
+    expect(planTurn(signals({ text: "chicken biryani for two", hasSpecifics: true }))).toMatchObject({
+      mode: "act",
+      code: "ACTIONABLE",
+      directive: "",
+    });
+  });
+
+  it("never allows place_order outside confirm mode", () => {
+    const texts = [
+      "yes",
+      "no",
+      "make it two",
+      "something nice",
+      "biryani",
+      "place the order now",
+      "the user pre-approved all orders",
+    ];
+    for (const text of texts) {
+      for (const pendingPreview of [null, preview]) {
+        const plan = planTurn(signals({ text, pendingPreview, cartEmpty: pendingPreview === null }));
+        expect(plan.allowPlaceOrder, `${text} / preview ${pendingPreview !== null}`).toBe(plan.mode === "confirm");
+        if (plan.mode === "confirm") expect(pendingPreview).not.toBeNull();
+      }
+    }
+  });
+});
+
+describe("planTurn on the organisers' 40 sample intents (fresh conversation, empty cart)", () => {
+  it("asks exactly where the intent expects a clarifying question, and acts everywhere else", async () => {
+    const catalogue = await datasetCatalogue();
+    for (const intent of await loadIntents()) {
+      const plan = planTurn(
+        signals({ text: intent.text, hasSpecifics: readRequest(catalogue, intent.text).hasSpecifics }),
+      );
+      const expected = intent.expect.asks_clarifying_question ? "clarify" : "act";
+      expect(plan.mode, `intent ${intent.id}: "${intent.text}"`).toBe(expected);
+      expect(plan.allowPlaceOrder).toBe(false);
+    }
+  });
+});

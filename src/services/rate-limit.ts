@@ -71,4 +71,6 @@ export const RATE_LIMITS = {
   apiTokenPerUser: { limit: 30, windowSeconds: 60 * 60 },
   /** Per user on /mcp: far above what an agent needs, low enough to stop a runaway loop. */
   mcpPerUser: { limit: 600, windowSeconds: 60 },
+  /** Per user on Genie: each message costs model calls, so this is tighter than the plain API. */
+  chatPerUser: { limit: 30, windowSeconds: 60 },
 } satisfies Record<string, RateLimitRule>;

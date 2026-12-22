@@ -19,16 +19,30 @@ export interface BudgetCheck {
   over_by: number;
 }
 
-/** A limit stated for this order ("under 300") beats the profile's default budget. */
+/**
+ * The spending limit for one order.
+ *
+ * A limit stated for this order ("under 300") can only TIGHTEN the profile's
+ * default budget, never loosen it: the smaller of the two applies. The reason
+ * is that `max_total` is supplied by an AI agent. An agent that could raise
+ * the limit could make any over-budget order look fine and skip the second
+ * confirmation, and a live test caught a model doing exactly that. A user who
+ * really wants to spend more than their default simply confirms twice, or
+ * changes the budget in their profile.
+ */
 export function evaluateBudget(
   total: number,
   requestLimit: number | null | undefined,
   profileLimit: number | null,
 ): BudgetCheck {
-  const limit = requestLimit ?? profileLimit ?? null;
-  const source = requestLimit != null ? "request" : profileLimit != null ? "profile" : null;
-  const over = limit != null ? Math.max(0, total - limit) : 0;
-  return { limit, source, within_budget: over === 0, over_by: over };
+  const limits = [
+    requestLimit != null ? { limit: requestLimit, source: "request" as const } : null,
+    profileLimit != null ? { limit: profileLimit, source: "profile" as const } : null,
+  ].filter((x) => x !== null);
+  // The strictest limit wins. On a tie the profile is named, since it is the one that cannot be argued with.
+  const chosen = limits.sort((a, b) => a.limit - b.limit || (a.source === "profile" ? -1 : 1))[0] ?? null;
+  const over = chosen ? Math.max(0, total - chosen.limit) : 0;
+  return { limit: chosen?.limit ?? null, source: chosen?.source ?? null, within_budget: over === 0, over_by: over };
 }
 
 export type ReconfirmReason = "HIGH_VALUE" | "OVER_BUDGET";

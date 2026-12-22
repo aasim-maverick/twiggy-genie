@@ -7,6 +7,7 @@ import { errorResponse, sameOriginForCookies, sessionCookieName } from "./http";
 import { authRoutes } from "./routes/auth";
 import { cartRoutes } from "./routes/cart";
 import { catalogueRoutes } from "./routes/catalogue";
+import { chatRoutes } from "./routes/chat";
 import { evalRoutes } from "./routes/eval";
 import { meRoutes } from "./routes/me";
 import { metaRoutes } from "./routes/meta";
@@ -41,6 +42,8 @@ export function createApi(deps: ApiDeps) {
   app.use("*", async (c, next) => {
     c.set("db", await deps.db());
     c.set("now", deps.now?.() ?? new Date());
+    c.set("clock", deps.now ?? (() => new Date()));
+    if (deps.genieModel) c.set("genieModel", deps.genieModel());
     await next();
   });
   app.use("*", secureHeaders({ xFrameOptions: "DENY", referrerPolicy: "no-referrer" }));
@@ -53,6 +56,7 @@ export function createApi(deps: ApiDeps) {
   app.route("/", catalogueRoutes);
   app.route("/", cartRoutes);
   app.route("/", orderRoutes);
+  app.route("/", chatRoutes);
 
   app.openAPIRegistry.registerComponent("securitySchemes", "bearerAuth", {
     type: "http",
@@ -70,7 +74,7 @@ export function createApi(deps: ApiDeps) {
     openapi: "3.1.0",
     info: {
       title: "Twiggy Commerce API",
-      version: "0.3.0",
+      version: "0.6.0",
       description:
         "Restaurants, menus, carts and orders for Twiggy, the food delivery app behind Genie. " +
         "The same service layer powers the MCP server at /mcp.",
@@ -86,6 +90,10 @@ export function createApi(deps: ApiDeps) {
       },
       { name: "Cart", description: "One cart per user, one restaurant per cart. Guardrails are enforced here." },
       { name: "Orders", description: "Preview, confirm, place, track and cancel." },
+      {
+        name: "Genie",
+        description: "Twiggy's own chat agent. It orders through the same MCP tools as any other assistant.",
+      },
       { name: "Meta" },
     ],
   });

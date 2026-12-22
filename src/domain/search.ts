@@ -555,6 +555,37 @@ function parseQuery(query: string | undefined, index: Index): ParsedQuery {
   return parsed;
 }
 
+/**
+ * What a piece of text gives us to go on, according to the same reader that
+ * powers search. Genie uses this to decide whether a request is specific
+ * enough to act on, so "is this actionable?" has one definition everywhere.
+ */
+export interface RequestSignals {
+  /** True when the text names a dish, a cuisine or a restaurant, or states any constraint (price, time, spice, diet, something to avoid). */
+  hasSpecifics: boolean;
+  namesSomething: boolean;
+  hasConstraints: boolean;
+  /** Words that looked like a request for a thing Twiggy does not have ("pizza"). */
+  unknownTerms: string[];
+}
+
+export function readRequest(catalogue: Catalogue, text: string): RequestSignals {
+  const q = parseQuery(text, indexOf(catalogue));
+  const namesSomething =
+    q.mode === "name" ||
+    q.dishTerms.length > 0 ||
+    q.cuisines.length > 0 ||
+    q.dishIds.length > 0 ||
+    q.restaurantIds.length > 0;
+  const hasConstraints = Object.keys(q.fromText).length > 0 || q.avoidFromText.length > 0 || q.cannotCheck.length > 0;
+  return {
+    hasSpecifics: namesSomething || hasConstraints,
+    namesSomething,
+    hasConstraints,
+    unknownTerms: q.ignoredTerms,
+  };
+}
+
 /* -------------------------------------------------------------------------- */
 /* Judging one dish for one viewer                                             */
 /* -------------------------------------------------------------------------- */

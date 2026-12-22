@@ -4,6 +4,7 @@ import {
   doublePrecision,
   index,
   integer,
+  json,
   jsonb,
   pgEnum,
   pgTable,
@@ -285,6 +286,48 @@ export const orderItems = pgTable(
     allergens: text("allergens").array().notNull(),
   },
   (t) => [primaryKey({ columns: [t.orderId, t.dishId] })],
+);
+
+/* -------------------------------------------------------------------------- */
+/* Genie conversations                                                         */
+/* -------------------------------------------------------------------------- */
+
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull().default("New chat"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("conversations_user_idx").on(t.userId, t.updatedAt)],
+);
+
+/**
+ * One row per chat message, stored in the UI message format (text and tool
+ * parts), so a reloaded page shows the conversation exactly as it was,
+ * tool calls included.
+ */
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: text("id").primaryKey(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    /** Position in the conversation. */
+    seq: integer("seq").notNull(),
+    role: text("role").$type<"user" | "assistant" | "system">().notNull(),
+    /** `json`, not `jsonb`: key order is preserved, which keeps replayed tool calls byte-identical. */
+    parts: json("parts").$type<unknown[]>().notNull(),
+    /** For assistant messages: the turn plan (why Genie asked or acted), model, token usage, timings. */
+    metadata: json("metadata").$type<Record<string, unknown>>(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("chat_messages_position_unique").on(t.conversationId, t.seq)],
 );
 
 export const usersRelations = relations(users, ({ many }) => ({

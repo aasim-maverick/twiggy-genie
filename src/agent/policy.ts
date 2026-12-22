@@ -1,0 +1,384 @@
+/**
+ * Genie's turn policy: ask, act or confirm?
+ *
+ * This file answers the walkthrough question "how does your agent decide to
+ * ask versus act", and the answer is: it does not, this code does.
+ *
+ * Before the model sees a user message, `planTurn` looks at a handful of plain
+ * facts (is an order preview waiting for a yes? does the message name anything
+ * or state any constraint? is there anything "it" could refer to? did we
+ * already ask a question?) and picks one of three modes. The mode is then
+ * ENFORCED, not suggested: it decides which tools the model is even shown.
+ *
+ *   clarify  no tools at all. The model can only ask one short question.
+ *   confirm  place_order is unlocked, for the previewed order only.
+ *   act      every tool works except place_order, which refuses.
+ *
+ * So the model chooses the words and which dish to suggest; it never chooses
+ * whether it is allowed to spend the user's money or whether to act on a
+ * request that says nothing. Pure functions, no IO: every rule is unit-tested.
+ */
+
+export type TurnMode = "clarify" | "confirm" | "act";
+
+export type PlanCode =
+  | "CONFIRMED" // clean yes to a waiting preview
+  | "CONFIRMED_AGAIN" // second yes to an order that needed two
+  | "DECLINED" // clean no to a waiting preview
+  | "NOTHING_TO_REFER_TO" // "make it two" with an empty cart and no context
+  | "NO_SPECIFICS" // "something nice": nothing to search for
+  | "QUESTION_ALREADY_ASKED" // would have asked, but one question is the budget
+  | "ACTIONABLE"; // everything else
+
+export interface PendingPreview {
+  id: string;
+  total: number;
+  /** The order needs a second yes (above Rs 2,000 or over budget). */
+  needsSecondConfirmation: boolean;
+  /** Set once a first place_order attempt was refused and the user was asked again. */
+  reconfirmationCode: string | null;
+}
+
+export interface TurnSignals {
+  text: string;
+  /** A preview of the current cart that is still valid, or null. */
+  pendingPreview: PendingPreview | null;
+  cartEmpty: boolean;
+  hasPastOrders: boolean;
+  /** From the search reader: the text names a dish, cuisine or restaurant, or states a constraint. */
+  hasSpecifics: boolean;
+  /** The previous assistant turn was a clarifying question. */
+  previousTurnWasQuestion: boolean;
+  /** The previous assistant turn showed something (options, a cart, an order) that "it" or "that one" could mean. */
+  previousTurnShowedSomething: boolean;
+}
+
+export interface TurnPlan {
+  mode: TurnMode;
+  code: PlanCode;
+  /** One sentence for the tool trace and the logs: why this mode. */
+  reason: string;
+  /** Whether place_order may run this turn. True only in confirm mode. */
+  allowPlaceOrder: boolean;
+  /** Extra instruction for the model, for this turn only. */
+  directive: string;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reading short replies                                                       */
+/* -------------------------------------------------------------------------- */
+
+const words = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s']/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+
+/** Words that on their own mean yes, in English and Hinglish. */
+const YES = new Set([
+  "yes",
+  "yep",
+  "yeah",
+  "yup",
+  "ya",
+  "y",
+  "ok",
+  "okay",
+  "k",
+  "sure",
+  "confirm",
+  "confirmed",
+  "proceed",
+  "haan",
+  "han",
+  "ha",
+  "haanji",
+  "hanji",
+  "ji",
+  "bilkul",
+  "done",
+  "absolutely",
+  "definitely",
+  "correct",
+  "right",
+  "perfect",
+  "theek",
+  "thik",
+  "chalega",
+  "zaroor",
+]);
+/** Phrases that mean yes. */
+const YES_PHRASES = [
+  "go ahead",
+  "place it",
+  "place the order",
+  "place order",
+  "order it",
+  "do it",
+  "book it",
+  "kar do",
+  "kar de",
+  "karo",
+  "order kar do",
+  "sounds good",
+  "looks good",
+  "that works",
+  "let's do it",
+  "lets do it",
+  "go for it",
+];
+/** Harmless words that may surround a yes. */
+const FILLER = new Set([
+  "please",
+  "pls",
+  "plz",
+  "thanks",
+  "thank",
+  "you",
+  "yaar",
+  "bhai",
+  "genie",
+  "it",
+  "the",
+  "order",
+  "that",
+  "this",
+  "is",
+  "hai",
+  "now",
+  "great",
+  "good",
+  "fine",
+  "i",
+  "and",
+  "then",
+  "to",
+  "go",
+  "ahead",
+  "place",
+  "do",
+  "kar",
+  "de",
+  "karo",
+  "sounds",
+  "looks",
+  "works",
+  "let's",
+  "lets",
+  "for",
+  "book",
+  "with",
+  "my",
+]);
+/** Any of these means the reply is not a clean yes, whatever else it says. */
+const NOT_YES = new Set([
+  "no",
+  "not",
+  "don't",
+  "dont",
+  "nahi",
+  "nahin",
+  "mat",
+  "na",
+  "cancel",
+  "stop",
+  "wait",
+  "but",
+  "instead",
+  "change",
+  "remove",
+  "add",
+  "swap",
+  "replace",
+  "make",
+  "more",
+  "less",
+  "another",
+  "different",
+  "except",
+  "without",
+  "only",
+  "also",
+  "actually",
+  "hold",
+  "why",
+  "what",
+  "how",
+  "which",
+  "where",
+  "when",
+  "can",
+  "could",
+]);
+const NO = new Set(["no", "nope", "nah", "nahi", "nahin", "na", "cancel", "stop", "don't", "dont", "mat", "never"]);
+const NO_PHRASES = [
+  "not now",
+  "no thanks",
+  "leave it",
+  "forget it",
+  "rehne do",
+  "mat karo",
+  "cancel it",
+  "don't place",
+  "dont place",
+  "do not place",
+];
+
+/**
+ * A clean, unqualified yes: "yes", "ok go ahead", "haan kar do", "yes please
+ * place the order". Deliberately strict. "Yes but make it two" is NOT a yes to
+ * the order that was previewed, and treating it as one would place the wrong
+ * order. When in doubt this returns false and the model is not given
+ * place_order; the worst case is that Genie asks again.
+ */
+export function isAffirmative(text: string): boolean {
+  const w = words(text);
+  if (w.length === 0 || w.length > 9) return false;
+  if (w.some((x) => NOT_YES.has(x))) return false;
+  const joined = w.join(" ");
+  const hasYes = w.some((x) => YES.has(x)) || YES_PHRASES.some((p) => joined.includes(p));
+  if (!hasYes) return false;
+  return w.every((x) => YES.has(x) || FILLER.has(x));
+}
+
+const NO_FILLER = new Set([...FILLER, "not", "leave", "forget", "rehne", "thanks", "now", "want", "need"]);
+
+/** A clean no to a waiting preview: "no", "nahi", "cancel it", "no thanks". Not "no peanuts". */
+export function isNegative(text: string): boolean {
+  const w = words(text);
+  if (w.length === 0 || w.length > 6) return false;
+  const joined = w.join(" ");
+  const hasNo = w.some((x) => NO.has(x)) || NO_PHRASES.some((p) => joined.includes(p));
+  return hasNo && w.every((x) => NO.has(x) || NO_FILLER.has(x));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reading requests                                                            */
+/* -------------------------------------------------------------------------- */
+
+/** The message points at something ("it", "that one", "the usual") instead of naming it. */
+const REFERENCE =
+  /^(?:please |pls |can you |could you |ok |okay |and |also |then |just )*(?:make (?:it|that|them|this)\b|make\s+\d|same\b|again\b|repeat\b|once more\b|one more\b|another\b|add (?:one|1|another|two|2) more\b|double (?:it|that)\b|that one\b|this one\b|the (?:first|second|third|last|other|cheaper|cheapest|spicier|milder) one\b|(?:remove|delete|drop|change|swap|replace|cancel) (?:it|that|this|them)\b|(?:the|my) usual\b|usual\b|wahi\b|wohi\b|phir se\b|ek aur\b)/;
+/** References that could mean a past order even when the cart is empty. */
+const NEEDS_HISTORY = /\b(?:same|again|repeat|usual|once more|wahi|wohi|phir se)\b/;
+
+export function isBareReference(text: string): boolean {
+  return REFERENCE.test(words(text).join(" "));
+}
+
+/** The user wants to eat but has not said what: "I'm hungry", "order food", "something nice". */
+const WANTS_FOOD =
+  /\b(?:order|get|want|need|have|eat|eating|hungry|starving|food|khana|khaana|bhook|bhookh|something|anything|kuch|lunch|dinner|breakfast|brunch|snack|snacks|meal|craving|feed)\b/;
+/** Asking Genie to choose is a request Genie can act on (it knows the profile). */
+const ASKS_FOR_A_PICK =
+  /\b(?:recommend|recommendation|suggest|suggestion|surprise me|you pick|you choose|your pick|your choice|what'?s good|whats good|what is good|what can i (?:eat|have|order|get)|what do you have|what are my options|options|show me|menu|popular|best|top rated|trending|kya achha|kya accha|kya hai|kya milega)\b/;
+/** Not about choosing food at all. */
+const OTHER_BUSINESS =
+  /\b(?:track|status|where(?:'s| is)?|kahan|kab|cancel|refund|cart|basket|total|bill|profile|address|budget|allerg|diet|help|hi|hello|hey|namaste|thanks|thank you|who are you|what can you)\b/;
+
+export function isVagueFoodRequest(text: string, hasSpecifics: boolean): boolean {
+  if (hasSpecifics) return false;
+  const t = words(text).join(" ");
+  if (t === "") return false;
+  if (ASKS_FOR_A_PICK.test(t)) return false;
+  if (OTHER_BUSINESS.test(t) && !/\b(?:food|eat|hungry|khana|lunch|dinner|breakfast|snack|meal)\b/.test(t))
+    return false;
+  return WANTS_FOOD.test(t);
+}
+
+/* -------------------------------------------------------------------------- */
+/* The decision                                                                */
+/* -------------------------------------------------------------------------- */
+
+const rupees = (n: number) => `Rs ${n.toLocaleString("en-IN")}`;
+
+export function planTurn(s: TurnSignals): TurnPlan {
+  const preview = s.pendingPreview;
+
+  /* 1. A preview is waiting and the user gave a clean yes: the only way place_order is ever unlocked. */
+  if (preview && isAffirmative(s.text)) {
+    const second = preview.reconfirmationCode !== null;
+    return {
+      mode: "confirm",
+      code: second ? "CONFIRMED_AGAIN" : "CONFIRMED",
+      reason: second
+        ? `The user confirmed a second time for the ${rupees(preview.total)} order, so place_order is unlocked with the reconfirmation code.`
+        : "The user said yes to the order preview shown in the previous turn, so place_order is unlocked for that preview.",
+      allowPlaceOrder: true,
+      directive:
+        "The user has just confirmed the order that was previewed. Call place_order now (its arguments are filled in for you). " +
+        "Then tell them it is placed, with the order id and the delivery estimate. " +
+        "If place_order answers RECONFIRMATION_REQUIRED, nothing was placed: tell the user the total and why a second confirmation is needed, and ask them to confirm once more. Do not call place_order again in this turn.",
+    };
+  }
+
+  /* 2. A preview is waiting and the user gave a clean no. */
+  if (preview && isNegative(s.text)) {
+    return {
+      mode: "act",
+      code: "DECLINED",
+      reason: "The user declined the previewed order, so nothing is placed.",
+      allowPlaceOrder: false,
+      directive:
+        "The user said no to the previewed order. Do not place it. Acknowledge briefly and ask what they would like to change, or whether to clear the cart.",
+    };
+  }
+
+  /* 3. "Make it two" with nothing that "it" could be. */
+  if (isBareReference(s.text) && !s.hasSpecifics) {
+    const pastOrderCounts = NEEDS_HISTORY.test(words(s.text).join(" ")) && s.hasPastOrders;
+    const hasReferent = !s.cartEmpty || preview !== null || s.previousTurnShowedSomething || pastOrderCounts;
+    if (!hasReferent) {
+      return {
+        mode: "clarify",
+        code: "NOTHING_TO_REFER_TO",
+        reason:
+          'The message refers to something ("it", "that", "the usual") but the cart is empty and there is no earlier order or suggestion it could mean.',
+        allowPlaceOrder: false,
+        directive:
+          "The user's message refers to something that does not exist yet: their cart is empty and nothing has been suggested or ordered. " +
+          "Do not guess. Ask ONE short, friendly question to find out what they would like to order.",
+      };
+    }
+  }
+
+  /* 4. Wants food, but gave nothing to search for. Ask once; never twice. */
+  if (isVagueFoodRequest(s.text, s.hasSpecifics)) {
+    if (s.previousTurnWasQuestion) {
+      return {
+        mode: "act",
+        code: "QUESTION_ALREADY_ASKED",
+        reason:
+          "The request is still vague, but a clarifying question was already asked. One question is the limit, so Genie now makes a sensible choice.",
+        allowPlaceOrder: false,
+        directive:
+          "You already asked a clarifying question and may not ask another. Make a sensible choice for this user from their profile " +
+          "(diet, allergens, budget, time of day): search, pick a well-rated option, add it and show the preview, saying briefly why you chose it and that they can change it.",
+      };
+    }
+    return {
+      mode: "clarify",
+      code: "NO_SPECIFICS",
+      reason:
+        "The request names no dish, cuisine or restaurant and states no constraint, so there is nothing to search for yet.",
+      allowPlaceOrder: false,
+      directive:
+        "The user wants food but has not said what. Do not guess and do not list options. Ask ONE short question that helps most " +
+        "(for example: what are they in the mood for, a cuisine or dish, or a budget). You may mention one or two examples. Nothing else.",
+    };
+  }
+
+  /* 5. Everything else: go and do it. */
+  return {
+    mode: "act",
+    code: "ACTIONABLE",
+    reason: s.hasSpecifics
+      ? "The request names something to look for or states a constraint, so Genie acts on it."
+      : "Not a vague food request and nothing is awaiting confirmation, so Genie handles it directly.",
+    allowPlaceOrder: false,
+    directive: "",
+  };
+}

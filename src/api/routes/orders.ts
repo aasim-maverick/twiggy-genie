@@ -25,11 +25,10 @@ const preview = createRoute({
       required: true,
       content: json(
         z.object({
-          max_total: z
-            .number()
-            .positive()
-            .nullish()
-            .openapi({ example: 300, description: "A budget for this order. Overrides the profile default." }),
+          max_total: z.number().positive().nullish().openapi({
+            example: 300,
+            description: "A budget for this order. Can only tighten the profile default, never raise it.",
+          }),
         }),
       ),
     },

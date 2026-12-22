@@ -26,6 +26,7 @@ import {
   cartTotal,
   deliveryLeg,
   emptyCart,
+  loadCartState,
   lockCart,
   type CartState,
   type CartView,
@@ -211,7 +212,7 @@ function assertOrderable(state: CartState, user: UserRow, now: Date): Orderable 
 /* -------------------------------------------------------------------------- */
 
 export interface PreviewInput {
-  /** A spending limit for this order ("under 300"). Overrides the profile's default budget. */
+  /** A spending limit for this order ("under 300"). Can only tighten the profile's default budget. */
   max_total?: number | null;
 }
 
@@ -280,6 +281,34 @@ export async function previewOrder(
           : ""),
     };
   });
+}
+
+/**
+ * The preview that is waiting for the user's answer, if any: the newest one
+ * that is unused, unexpired and still describes the cart as it is right now.
+ * Genie reads this at the start of a turn to decide whether a "yes" can
+ * unlock place_order.
+ */
+export async function getPendingPreview(
+  db: Db,
+  user: UserRow,
+  now = new Date(),
+): Promise<{ id: string; total: number; needsSecondConfirmation: boolean; reconfirmationCode: string | null } | null> {
+  const [preview] = await db
+    .select()
+    .from(orderPreviews)
+    .where(and(eq(orderPreviews.userId, user.id), isNull(orderPreviews.consumedAt), gt(orderPreviews.expiresAt, now)))
+    .orderBy(desc(orderPreviews.createdAt))
+    .limit(1);
+  if (!preview) return null;
+  const state = await loadCartState(db, user.id);
+  if (state.lines.length === 0 || cartHash(state) !== preview.cartHash) return null;
+  return {
+    id: preview.id,
+    total: preview.total,
+    needsSecondConfirmation: preview.reconfirmReasons.length > 0,
+    reconfirmationCode: preview.reconfirmCode,
+  };
 }
 
 /* -------------------------------------------------------------------------- */
