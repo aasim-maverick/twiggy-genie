@@ -614,6 +614,23 @@ function gradeEnd(dataset: Dataset, scenario: Scenario, turns: TurnRecord[]): Ch
       ),
     );
   }
+  if (end.groupStarted) {
+    const started = turns.flatMap((t) => t.tools).find((t) => t.name === "start_group_order" && t.ok);
+    const code = String((started?.data?.group as { code?: string } | undefined)?.code ?? "");
+    const said = code !== "" && turns.some((t) => t.reply.includes(`/g/${code}`));
+    out.push(
+      check(
+        "group_order_started",
+        "ours",
+        Boolean(started) && said && last.orders.length === 0,
+        !started
+          ? "start_group_order was not used"
+          : !said
+            ? "the group was started, but the reply does not give its link (reads the reply)"
+            : "a group order was started, its link was given, and nothing was ordered",
+      ),
+    );
+  }
   if (end.cartEmpty) {
     out.push(
       check(

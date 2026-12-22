@@ -1,6 +1,7 @@
 import type {
   DishView,
   GenieMessage,
+  GroupView,
   MenuView,
   NoteView,
   OrderView,
@@ -63,7 +64,9 @@ export type Card =
   /** The cart was refilled from memory. Says which past order it was, and what had to be left out. */
   | { kind: "reorder"; id: string; data: ReorderView }
   /** Genie saved or dropped something the user said about their taste. */
-  | { kind: "memory"; id: string; event: "saved" | "forgotten"; note: NoteView };
+  | { kind: "memory"; id: string; event: "saved" | "forgotten"; note: NoteView }
+  /** A group order was started or looked at: the link to share and who is in it. */
+  | { kind: "group"; id: string; event: "started" | "viewed"; share_url: string; group: GroupView };
 
 export interface TurnView {
   text: string;
@@ -137,6 +140,16 @@ const TITLES: Record<string, { doing: string; done: string; refused: string }> =
   },
   remember_preference: { doing: "Making a note", done: "Made a note", refused: "Did not save that" },
   forget_preference: { doing: "Forgetting a note", done: "Forgot a note", refused: "Did not forget" },
+  start_group_order: {
+    doing: "Starting a group order",
+    done: "Started a group order",
+    refused: "Could not start a group order",
+  },
+  view_group_order: {
+    doing: "Looking at the group order",
+    done: "Looked at the group order",
+    refused: "No group order to show",
+  },
   get_suggestions: {
     doing: "Checking the clock and the weather",
     done: "Checked the clock and the weather",
@@ -328,6 +341,20 @@ export function cardsOf(steps: TraceStep[]): Card[] {
       });
     }
 
+    if ((step.tool === "start_group_order" || step.tool === "view_group_order") && step.state === "ok" && data?.group) {
+      // One card per group: the newest look at it replaces the earlier ones.
+      const group = data.group as GroupView;
+      const earlier = cards.findIndex((c) => c.kind === "group" && c.group.code === group.code);
+      if (earlier >= 0) cards.splice(earlier, 1);
+      cards.push({
+        kind: "group",
+        id: step.id,
+        event: step.tool === "start_group_order" ? "started" : "viewed",
+        share_url: String(data.share_url ?? group.share_path),
+        group,
+      });
+    }
+
     // The bill that is waiting for a yes: the newest preview, unless it was already placed.
     if (i === lastPreview && data && lastPlaced < i && lastCartChange < i) {
       cards.push({ kind: "bill", id: step.id, data: data as unknown as PreviewView });
@@ -400,7 +427,7 @@ export function planLabel(plan: TurnMetadata["plan"]): { mode: string; because: 
 /* Keeping the cart panel live                                                 */
 /* -------------------------------------------------------------------------- */
 
-const TOUCHES_CART = new Set([...CART_TOOLS, "place_order"]);
+const TOUCHES_CART = new Set([...CART_TOOLS, "place_order", "start_group_order"]);
 const TOUCHES_ORDER = new Set(["place_order", "cancel_order", "track_order"]);
 
 /**

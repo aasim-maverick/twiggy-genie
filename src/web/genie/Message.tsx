@@ -6,7 +6,7 @@ import { parseMarkdown, type Inline } from "../lib/markdown";
 import { viewOf, type Card, type TurnView } from "../lib/trace";
 import type { GenieMessage, TurnMode } from "../lib/types";
 import { BlockedCard, MenuCard, SearchCard } from "./cards/BrowseCards";
-import { MemoryCard, ReorderCard } from "./cards/MemoryCards";
+import { GroupCard, MemoryCard, ReorderCard } from "./cards/MemoryCards";
 import { BillCard, OrderCard, ReconfirmCard, useBillState, type BillFate } from "./cards/OrderCards";
 import { PlanChip, Trace, TurnFootnote } from "./Trace";
 
@@ -90,6 +90,8 @@ function CardView({ card, fate }: { card: Card; fate: BillFate }) {
       return <ReorderCard card={card} />;
     case "memory":
       return <MemoryCard card={card} />;
+    case "group":
+      return <GroupCard card={card} />;
   }
 }
 

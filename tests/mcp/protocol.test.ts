@@ -58,6 +58,8 @@ describe("tools/list", () => {
       "remember_preference",
       "forget_preference",
       "get_suggestions",
+      "start_group_order",
+      "view_group_order",
     ]);
   });
 

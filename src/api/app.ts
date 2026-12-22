@@ -10,6 +10,7 @@ import { cartRoutes } from "./routes/cart";
 import { catalogueRoutes } from "./routes/catalogue";
 import { chatRoutes } from "./routes/chat";
 import { evalRoutes } from "./routes/eval";
+import { groupRoutes } from "./routes/groups";
 import { meRoutes } from "./routes/me";
 import { memoryRoutes } from "./routes/memory";
 import { metaRoutes } from "./routes/meta";
@@ -66,6 +67,7 @@ export function createApi(deps: ApiDeps) {
   app.route("/", orderRoutes);
   app.route("/", chatRoutes);
   app.route("/", voiceRoutes);
+  app.route("/", groupRoutes);
 
   app.openAPIRegistry.registerComponent("securitySchemes", "bearerAuth", {
     type: "http",

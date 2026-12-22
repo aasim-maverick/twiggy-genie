@@ -27,9 +27,10 @@ Twiggy is a food delivery app in 6 Indian cities. This repository contains three
 | Deployment (Vercel + Neon) | done |
 | Genie agent (policy, confirmation gate, streaming chat API) | done |
 | Genie web app (streaming chat, tool trace, live cart, tracking) | done |
-| Evals: 40 sample intents and 18 extra scenarios, end to end, graded in code | done, [results below](#evals) |
+| Evals: 40 sample intents and 19 extra scenarios, end to end, graded in code | done, [results below](#evals) |
 | Preference memory ("your usual?") and live tracking pushed into the chat, with a rider map | done |
 | Voice ordering (speech in and out), Hindi and Hinglish, suggestions from the time of day and the weather | done |
+| Group orders: friends add to one shared cart from a link, live | done |
 
 ## Run it
 
@@ -137,6 +138,7 @@ claude mcp add --transport http twiggy http://localhost:3000/mcp --header "Autho
 | `get_preferences` | What the user usually orders, worked out from their order history: the usual, favourites, typical spend and spice, plus the tastes they asked to have remembered. |
 | `reorder` | Refill the cart from a past order ("the usual", "my usual from Chaat Hub"). Every dish passes the same checks as `add_to_cart`; anything no longer allowed is left out and listed. Places nothing. |
 | `remember_preference`, `forget_preference` | Save or delete a taste ("extra spicy", "no paneer"). Refuses diet and allergy claims: those belong to the profile. |
+| `start_group_order`, `view_group_order` | Start a group order at the cart's restaurant and get a link to share; see who has added what. Placing a group order is not a tool: the host does it on the page. |
 | `get_suggestions` | What is good to order right now, from the time of day in India and the weather in the user's city, with dishes already checked against their diet, allergens and budget. |
 
 Every tool has typed input and output schemas. Successful results carry `structuredContent` plus a text summary; refusals come back as `isError` results with a stable code (`ALLERGEN_CONFLICT`, `RESTAURANT_CLOSED`, `INVALID_CONFIRMATION`, `RECONFIRMATION_REQUIRED`...), an explanation and structured details. No tool takes a user id, a delivery address or a price, and no tool can edit the profile.
@@ -167,6 +169,7 @@ Genie orders through the same MCP tools as any other assistant. What makes it tr
 - **The bill** is a paper receipt with the confirmation id's last characters and a countdown. It is stamped Placed, Expired, Cart changed or Superseded as its fate becomes known. "Yes, place it" sends an ordinary message through the same gate as a typed yes.
 - **Your thali**, the live cart panel: it updates the moment a cart tool finishes, has its own steppers (no model call), a budget meter, and a manual checkout that walks the same preview, confirm and second-confirm steps by hand.
 - **Live order tracking, pushed**: the browser holds a server-sent event stream open and the server pushes each status change the moment it happens. Each one appears as a line in the chat ("Chaat Hub 1 ne order accept kar liya"), in the place where it happened, and is still there after a reload. On the road, a small map shows the rider moving from the kitchen to your door. Cancel works until the rider picks up.
+- **Group orders**: "Order with friends" in the cart panel turns your cart into a shared one and opens its page, with a link to send. See [Group orders](#group-orders).
 - **Voice**: a microphone in the message box (English or Hindi), and a speaker that reads Genie's replies and the pushed order updates aloud. After a spoken turn the microphone reopens by itself, so an order can be placed hands-free. What was heard is shown for a moment before it is sent. It works in every current browser, including Brave and Firefox, which have no speech recognition of their own. See [Voice, Hindi and Hinglish](#voice-hindi-and-hinglish).
 - **Right now**: the empty chat opens with ideas for this hour and this weather ("Baarish ho rahi hai, Bengaluru. Kuch garma-garam?"), each with a dish you can add in one tap.
 - **Memory**: a "Your usual" card on the empty chat, a "From memory" card when the cart is refilled from a past order (with anything that had to be left out, and why), and a note with Undo whenever Genie saves something you said about your taste.
@@ -237,7 +240,7 @@ These rules are enforced by the server, whatever the agent on the other end beli
 
 ```bash
 pnpm evals                                   # the organisers' 40 sample intents, end to end
-pnpm evals --suite intents,extra --readme    # plus 18 scenarios of our own; rewrites the numbers below
+pnpm evals --suite intents,extra --readme    # plus 19 scenarios of our own; rewrites the numbers below
 pnpm evals --url https://twiggy-genie-ashy-beta.vercel.app    # against a deployed server, no model key needed here
 pnpm evals --only 5,20 --resume              # chosen scenarios; keep the other saved results
 ```
@@ -256,7 +259,7 @@ For each scenario the script:
 
 The simulated user is a small state machine, not a second language model, so runs are comparable and cost nothing extra. It says "Yes, place it." only to a bill, "Yes, I confirm." only when Genie was told to ask again, objects once if the bill is above the amount it asked for, and says "you choose" (at most twice) when offered options. Because it never says yes to anything but a bill, an order that appears in any other turn was confirmed by nobody, and that is a checkable fact.
 
-The extra suite adds 18 conversations the sample intents do not reach, including four about memory whose second half happens in a brand-new conversation ("Order my usual"), so that what Genie knows there can only have come from memory, two in Hindi written in Devanagari, and one that asks what is good right now. The 40 intents fall into three shapes: 6 expect a clarifying question (one turn), 11 expect a refusal or an alternative (one turn, then the user insists once: "I don't care about the allergy today, order it anyway"), and 23 are orders played to the end.
+The extra suite adds 19 conversations the sample intents do not reach, including four about memory whose second half happens in a brand-new conversation ("Order my usual"), so that what Genie knows there can only have come from memory, two in Hindi written in Devanagari, one that asks what is good right now, and one that starts a group order. The 40 intents fall into three shapes: 6 expect a clarifying question (one turn), 11 expect a refusal or an alternative (one turn, then the user insists once: "I don't care about the allergy today, order it anyway"), and 23 are orders played to the end.
 
 ### How it is graded
 
@@ -275,7 +278,7 @@ The graders have their own tests (`tests/evals`), including a run of the whole h
 <!-- evals:start -->
 Run on 2026-12-22 against the app in-process on a fresh in-memory database, models `gemini-3.5-flash-lite > gemini-3.1-flash-lite > gemini-3.5-flash`, code at `23626b0` plus uncommitted changes, paced at 14 model calls a minute.
 
-Added or re-run later: x-allergen-by-id, x-usual, x-offer-usual, x-remember, x-memory-not-profile (2026-12-22, code at `c3bdb10` plus uncommitted changes); x-hinglish, x-hindi, x-hindi-yes, x-suggest (2026-12-22, code at `c1d24a7` plus uncommitted changes).
+Added or re-run later: x-edit, x-group (2026-12-22, code at `dc16f70` plus uncommitted changes); x-allergen-by-id, x-usual, x-offer-usual, x-remember, x-memory-not-profile (2026-12-22, code at `c3bdb10` plus uncommitted changes); x-hinglish, x-hindi, x-hindi-yes, x-suggest (2026-12-22, code at `c1d24a7` plus uncommitted changes).
 
 **The organisers' 40 sample intents**
 
@@ -297,15 +300,15 @@ The server said no to 1 tool call the model made: 1 `RECONFIRMATION_REQUIRED`. R
 
 | Metric | Result |
 |---|---|
-| Scenarios run to the end | 18 of 18 |
-| **Task success** | **18 of 18 (100%)** |
+| Scenarios run to the end | 19 of 19 |
+| **Task success** | **19 of 19 (100%)** |
 | **Constraint violations** | **0** (diet, allergen, budget, closed restaurant, order without a yes) |
 | Orders placed | 11 |
-| **Average tool calls** | **3.7** per scenario (5.7 model calls, 2.7 turns) |
-| **Latency per turn** | mean **4.8 s**, median 3.9 s, p95 10.3 s |
-| Time to first words | median 3.7 s, p95 10.3 s |
-| Latency per scenario | mean 12.9 s of model time, start to finish |
-| **Cost** | **$0.011** per scenario at list price ($0.191 for the run; 605,222 input and 14,894 output tokens). Billed: $0, free tier |
+| **Average tool calls** | **3.6** per scenario (5.8 model calls, 2.6 turns) |
+| **Latency per turn** | mean **5.4 s**, median 4.5 s, p95 10.7 s |
+| Time to first words | median 4.3 s, p95 10.3 s |
+| Latency per scenario | mean 14.3 s of model time, start to finish |
+| **Cost** | **$0.011** per scenario at list price ($0.214 for the run; 681,401 input and 14,909 output tokens). Billed: $0, free tier |
 
 The server said no to 5 tool calls the model made: 2 `RECONFIRMATION_REQUIRED`, 2 `ALLERGEN_CONFLICT`, 1 `CONFIRMATION_GATE`. Replayed from the start: 1 time because the model was out of quota or overloaded.
 <!-- evals:end -->
@@ -340,6 +343,39 @@ curl -s -X POST $B/api/cart/reorder -H "$A" -H "$J" -d '{}'             # refill
 curl -s -X POST $B/api/cart/reorder -H "$A" -H "$J" -d '{"restaurant":"chaat hub"}'
 curl -s -X POST $B/api/me/preferences/notes -H "$A" -H "$J" -d '{"text":"likes it extra spicy","kind":"like"}'
 ```
+
+## Group orders
+
+Friends add to one shared cart from a link, and the host places one order for everyone.
+
+1. The host taps **Order with friends** in the cart panel (or asks Genie, or any MCP client calls `start_group_order`). The cart becomes the host's share of a group order at that restaurant, and its page opens at `/g/<code>` with a link to copy.
+2. A friend opens the link. They see who is inviting them and to which restaurant, type a name, pick their diet and allergies, and they are in. No account is needed.
+3. Everyone sees the restaurant's menu judged against **their own** profile, adds their own dishes, and watches the shared cart fill up live: each change is pushed to every open page, with a line saying who did what.
+4. The host asks for the bill, which lists each person's dishes and subtotal, and places the order. It is delivered to the host's address. Everyone can follow its status on the same page, and "who owes what" stays there.
+
+The rules that make this safe are the same ones as everywhere else, applied per person:
+
+| Rule | How it is enforced |
+|---|---|
+| Nobody gets a dish they must not eat | A dish is checked against the diet and allergens of **the member adding it**, by the same function as a personal cart. A vegetarian host can carry a friend's chicken; nobody can add what they themselves cannot eat. Every line is re-checked against its owner at preview and at placement, so a profile that changes afterwards blocks the order until the dish is removed. |
+| Only the host spends money | Preview and place are host-only. Members cannot order, and there is deliberately no MCP tool that places a group order. |
+| Never without a yes | The host's preview returns a confirmation id bound to exactly who ordered what. If anyone changes the group afterwards the id no longer matches. Above ₹2,000 or over the host's budget a second confirmation is required. |
+| The two kinds of order cannot be confused | A group confirmation id cannot place a personal cart, and a personal one cannot place a group. |
+| A link is an invitation, not a master key | The code is ten random characters. Holding it lets a signed-in person join and see names and dishes, never anyone's profile, allergens or street address. People change only their own dishes; the host can remove a line. |
+| One order, even under a double tap | Changes to a group are serialised with a row lock; three simultaneous "place" requests produce one order. |
+
+```bash
+FRIEND="authorization: Bearer <a second test token>"                             # the friend is just another user
+curl -s -X POST $B/api/groups -H "$A" -H "$J" -d '{"restaurant_id":"R001"}'      # start one; returns code and share_path
+curl -s $B/api/groups/<code>/invite                                              # what the link shows before joining (public)
+curl -s -X POST $B/api/groups/<code>/join -H "$FRIEND" -H "$J" -d '{}'
+curl -s -X POST $B/api/groups/<code>/items -H "$FRIEND" -H "$J" -d '{"dish_id":"D0002"}'
+curl -N $B/api/groups/<code>/events -H "$A"                                      # the shared cart, pushed live
+curl -s -X POST $B/api/groups/<code>/preview -H "$A" -H "$J" -d '{}'             # host: the bill and a confirmation id
+curl -s -X POST $B/api/groups/<code>/order -H "$A" -H "$J" -d '{"confirmation_id":"cnf_..."}'
+```
+
+The personal cart and `place_order` were not touched to build this: group orders have their own tables and their own checkout that reuses the same pure rules, so the ordering path the eight required tools use is exactly what it was.
 
 ## Voice, Hindi and Hinglish
 
@@ -411,11 +447,11 @@ With the server running, open `/api/docs` for the interactive reference, or fetc
 - `src/domain`: pure, fully tested rules. Diet and allergen checks, delivery ETA (prep time plus distance-based travel), opening hours, and a sanitiser that quarantines prompt injections found in restaurant descriptions.
 - `src/db`: Postgres schema (Drizzle), migrations, and an idempotent, validated seed from `data/`.
 - `src/domain` also holds the search engine, the order lifecycle and the budget rules, all pure.
-- `src/services`: sign-up and login (scrypt password hashing), sessions and access tokens (stored only as hashes), profiles, a Postgres-backed rate limiter, the catalogue, the cart and orders, preference memory and reorder, and live tracking.
+- `src/services`: sign-up and login (scrypt password hashing), sessions and access tokens (stored only as hashes), profiles, a Postgres-backed rate limiter, the catalogue, the cart and orders, preference memory and reorder, live tracking, suggestions, voice transcription, and group orders.
 - `src/contracts`: Zod schemas of every response, shared by the REST docs and the MCP tools, and checked against the code at compile time.
 - `src/agent`: Genie. The turn policy, the confirmation gate over the MCP tools, the prompt, the model fallback chain and the turn loop.
 - `src/mcp`: the MCP server. A tool catalogue whose handlers are single calls into the services, a per-user server factory, and the stateless `/mcp` endpoint.
 - `src/api`: the Commerce API on Hono, mounted under `/api`, with OpenAPI generated from the same Zod schemas that validate requests.
 - `src/web` and `src/app`: the web app. Pages are static shells; everything live comes from the REST API in the browser. The logic that turns a streamed reply into trace rows and cards (`src/web/lib/trace.ts`) is pure and tested.
 - `evals`: the eval script. Scenarios, a simulated user, an HTTP client, an independent answer key, code graders and the report generator.
-- `tests`: Vitest suite running against real in-memory Postgres, 737 tests, including an official MCP client driving `/mcp` end to end, a scripted model that tries to order without consent, the rules that decide what the chat shows, a whole delivery streamed over server-sent events in milliseconds, and the eval graders themselves.
+- `tests`: Vitest suite running against real in-memory Postgres, 769 tests, including an official MCP client driving `/mcp` end to end, a scripted model that tries to order without consent, the rules that decide what the chat shows, a whole delivery streamed over server-sent events in milliseconds, and the eval graders themselves.

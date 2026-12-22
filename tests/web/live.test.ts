@@ -256,4 +256,24 @@ describe("memory in the trace", () => {
     });
     expect(cardsOf(stepsOf(message([no])))).toEqual([]);
   });
+
+  it("shows a group order started from the chat as one card with its link", () => {
+    const group = { code: "ABCDEFGHJK", status: "open", share_path: "/g/ABCDEFGHJK", total: 686 };
+    const out = (toolName: string) =>
+      tool(toolName, {
+        ok: true,
+        summary: "Group order.",
+        data: { message: "", share_url: "https://twiggy.example/g/ABCDEFGHJK", group },
+      });
+    const cards = cardsOf(stepsOf(message([out("start_group_order"), out("view_group_order")])));
+    // Looking at the same group again replaces the earlier card instead of stacking a second one.
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({
+      kind: "group",
+      event: "viewed",
+      share_url: "https://twiggy.example/g/ABCDEFGHJK",
+    });
+    // Starting a group empties the cart into it, so the cart panel refreshes.
+    expect(activityOf([message([out("start_group_order")])])).toEqual({ cart: 1, order: 0 });
+  });
 });

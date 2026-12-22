@@ -1,6 +1,6 @@
 "use client";
 
-import { BookHeart, History, ShieldAlert, Undo2 } from "lucide-react";
+import { BookHeart, History, ShieldAlert, Undo2, Users } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "../../lib/api";
@@ -112,5 +112,66 @@ export function MemoryCard({ card }: { card: Extract<Card, { kind: "memory" }> }
         See all
       </Link>
     </div>
+  );
+}
+
+/** A group order started from the chat: the link to send, and who is in so far. */
+export function GroupCard({ card }: { card: Extract<Card, { kind: "group" }> }) {
+  const { group, share_url } = card;
+  const [copied, setCopied] = useState(false);
+  const open = group.status === "open";
+  return (
+    <section aria-label="Group order" className="panel animate-rise max-w-md rounded-2xl p-4">
+      <header className="flex items-start gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-rani-500/18 text-rani-400">
+          <Users className="size-4" aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold tracking-[0.2em] text-smoke-500 uppercase">
+            {card.event === "started" ? "Group order started" : `Group order · ${group.status}`}
+          </p>
+          <h4 className="truncate font-display text-xl text-brass-300">{group.restaurant.name}</h4>
+          <p className="text-xs text-smoke-400">
+            {group.members.length} {group.members.length === 1 ? "person" : "people"} · {group.item_count}{" "}
+            {group.item_count === 1 ? "item" : "items"} · {rupees(group.total)}
+          </p>
+        </div>
+      </header>
+      {open && (
+        <p className="mt-3 truncate rounded-xl bg-night-950/60 px-3 py-2 font-mono text-xs text-smoke-200">
+          {share_url}
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {open && (
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const full = share_url.startsWith("http") ? share_url : `${window.location.origin}${share_url}`;
+                await navigator.clipboard.writeText(full);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1800);
+              } catch {
+                /* clipboard blocked: the link is on screen */
+              }
+            }}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-brass-400/50 px-3 py-1.5 text-sm font-semibold text-brass-300 hover:bg-brass-400/10"
+          >
+            {copied ? "Copied" : "Copy invite link"}
+          </button>
+        )}
+        <Link
+          href={group.share_path}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-b from-saffron-400 to-saffron-600 px-3 py-1.5 text-sm font-semibold text-night-950"
+        >
+          Open the group order
+        </Link>
+      </div>
+      <p className="mt-3 border-t border-white/6 pt-2 text-xs text-smoke-500">
+        Each friend adds their own dishes, checked against their own diet and allergies. You check the bill and place
+        it.
+      </p>
+    </section>
   );
 }

@@ -418,6 +418,19 @@ describe("asking for a suggestion", () => {
   });
 });
 
+describe("group orders are not vague food requests", () => {
+  it("acts on a request to order with friends instead of asking what they want to eat", () => {
+    for (const text of [
+      "start a group order",
+      "I want to order with my friends",
+      "let's order together",
+      "share a link so everyone can add",
+    ]) {
+      expect(planTurn(signals({ text })).mode, text).toBe("act");
+    }
+  });
+});
+
 describe("reading a stated budget out of a message", () => {
   const stated = async (text: string) => readRequest(await datasetCatalogue(), text).statedMaxPrice;
 

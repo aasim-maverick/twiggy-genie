@@ -70,6 +70,20 @@ function normalizeBody(body: unknown): unknown {
   return Array.isArray(body) ? body.map(fix) : fix(body);
 }
 
+/** The address this server is reached at, as the caller sees it (behind a proxy, the forwarded one). */
+export function publicOrigin(request: Request): string | null {
+  try {
+    const url = new URL(request.url);
+    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host;
+    const proto = request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
+    // Header values come from outside: accept only what looks like a host name, with an optional port.
+    if (!/^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(host) || !/^https?$/.test(proto)) return url.origin;
+    return `${proto}://${host}`;
+  } catch {
+    return null;
+  }
+}
+
 export async function handleMcpRequest(request: Request, deps: McpHttpDeps): Promise<Response> {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
 
@@ -134,6 +148,7 @@ export async function handleMcpRequest(request: Request, deps: McpHttpDeps): Pro
     },
     now: () => deps.now?.() ?? new Date(),
     weather: deps.weather,
+    origin: publicOrigin(request),
   });
 
   const transport = new WebStandardStreamableHTTPServerTransport({

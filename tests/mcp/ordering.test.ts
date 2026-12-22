@@ -560,3 +560,56 @@ describe("preference memory over MCP: the usual, from any assistant", () => {
     expect((await callTool<Prefs>(stranger, "get_preferences")).data).toMatchObject({ orders_counted: 0, notes: [] });
   });
 });
+
+describe("group orders over MCP: start one, share the link, look at it", () => {
+  type GroupLink = {
+    message: string;
+    share_url: string;
+    group: {
+      code: string;
+      status: string;
+      total: number;
+      item_count: number;
+      members: Array<{ name: string; items: unknown[] }>;
+    };
+  };
+
+  it("starts a group order from the cart and returns a full link to share", async () => {
+    const host = await agentFor({ diet: "veg", city: "Bengaluru" });
+    expect((await callTool(host, "view_group_order")).error?.code).toBe("NO_GROUP_ORDER");
+    expect((await callTool(host, "start_group_order")).error?.code).toBe("RESTAURANT_REQUIRED");
+
+    await callTool(host, "add_to_cart", { dish_id: "D0001", quantity: 2 });
+    const started = await callTool<GroupLink>(host, "start_group_order");
+    expect(started.isError).toBe(false);
+    const { group, share_url } = started.data;
+    expect(share_url).toBe(`http://twiggy.test/g/${group.code}`);
+    expect(group).toMatchObject({ status: "open", item_count: 2, total: 686 });
+    expect(started.text).toMatch(/Group order started at Chaat Hub 1\. Give the user this link/);
+    // The cart moved into the group.
+    expect((await callTool<Cart>(host, "view_cart")).data.is_empty).toBe(true);
+
+    // A friend joins over REST (as the web page does) and adds their own dish.
+    const friend = await evalSession(api, { diet: "nonveg", city: "Bengaluru" });
+    await friend.post(`/api/groups/${group.code}/join`);
+    await friend.post(`/api/groups/${group.code}/items`, { dish_id: "D0002" });
+
+    const seen = await callTool<GroupLink>(host, "view_group_order");
+    expect(seen.data.group.members.map((m) => m.items.length)).toEqual([1, 1]);
+    expect(seen.data.group.total).toBe(686 + 286);
+    expect(seen.text).toMatch(/Eval user \(host\): 2 x Mysore Masala Dosa; Eval user: 1 x Chettinad Chicken/);
+  });
+
+  it("offers no tool that places a group order: that stays with the host, on the page", async () => {
+    const agent = await agentFor({ city: "Bengaluru" });
+    const { tools } = await agent.listTools();
+    expect(tools.filter((t) => /group/.test(t.name)).map((t) => t.name)).toEqual([
+      "start_group_order",
+      "view_group_order",
+    ]);
+    // And a group's order cannot be placed through place_order either: its confirmation ids are not valid there.
+    const started = await callTool<GroupLink>(agent, "start_group_order", { restaurant_id: "R001" });
+    const session = await evalSession(api, { city: "Bengaluru" });
+    expect((await session.post(`/api/groups/${started.data.group.code}/preview`, {})).status).toBe(403);
+  });
+});

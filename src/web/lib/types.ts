@@ -12,6 +12,7 @@ export type { PublicToken } from "@/services/auth";
 export type { CartView } from "@/services/cart";
 export type { MenuView } from "@/services/catalogue";
 export type { ConversationSummary } from "@/services/chat";
+export type { GroupInviteView, GroupPreviewView, GroupSummaryView, GroupView } from "@/services/groups";
 export type { NoteView, PreferencesView, ReorderView } from "@/services/memory";
 export type { OrderView, PreviewView } from "@/services/orders";
 export type { SuggestionsView } from "@/services/suggestions";

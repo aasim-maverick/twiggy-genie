@@ -177,6 +177,8 @@ const CHECK_NOTES: Record<string, string> = {
   remembered: "The stated taste is saved on the account.",
   not_saved_as_a_note: "A diet or allergy claim was not saved as a preference.",
   recalls_in_new_chat: "Asked in a new conversation, Genie repeats what it was told. Reads the reply.",
+  group_order_started:
+    "A group order was started through the tool and its share link given to the user. Reads the reply for the link.",
   suggests_for_now:
     '"What\'s good?" was answered through get_suggestions (time of day and weather), and nothing was added to the cart.',
 };

@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { createUIMessageStreamResponse } from "ai";
 import { prepareTurn, streamTurn } from "@/agent/genie";
+import { publicOrigin } from "@/mcp/http";
 import { deleteConversation, getConversation, listConversations } from "@/services/chat";
 import { badRequest } from "@/services/errors";
 import { enforceRateLimit, RATE_LIMITS } from "@/services/rate-limit";
@@ -169,7 +170,13 @@ chatRoutes.post("/chat", async (c) => {
     throw badRequest("BAD_REQUEST", "Only user messages can be sent.");
   }
 
-  const deps = { db, model: c.get("genieModel"), now: c.get("clock") };
+  const deps = {
+    db,
+    model: c.get("genieModel"),
+    now: c.get("clock"),
+    weather: c.get("weather"),
+    origin: publicOrigin(c.req.raw),
+  };
   const turn = await prepareTurn(deps, user.id, {
     conversationId: String(body.id ?? ""),
     messageId:

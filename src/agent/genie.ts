@@ -41,6 +41,8 @@ export interface GenieDeps {
   model?: ResolvedModel;
   /** Tests inject the weather. Production asks Open-Meteo for the user's city centre. */
   weather?: WeatherProvider;
+  /** The site's own address, so a group order's share link can be given in full. */
+  origin?: string | null;
 }
 
 export interface TurnInput {
@@ -251,6 +253,7 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
     user: () => getUser(deps.db, userId),
     now,
     weather,
+    origin: deps.origin,
   });
   const orderBudget = statedOrderBudget(
     stored.filter((m) => m.id !== input.messageId),

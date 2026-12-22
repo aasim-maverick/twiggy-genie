@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ALLERGENS, CITIES, ORDER_STATUSES, VEG_TYPES } from "@/domain";
 import type { CartChangeView, CartView } from "@/services/cart";
 import type { MenuView } from "@/services/catalogue";
+import type { GroupInviteView, GroupLinkView, GroupPreviewView, GroupSummaryView, GroupView } from "@/services/groups";
 import type { PreferencesView, ReorderView } from "@/services/memory";
 import type { OrderView, PreviewView } from "@/services/orders";
 import type { SuggestionsView } from "@/services/suggestions";
@@ -367,6 +368,101 @@ export const SuggestionsSchema = z.object({
   ),
 });
 
+/* -------------------------------- group orders ------------------------------ */
+
+const GROUP_STATUS = z.enum(["open", "placed", "closed"]);
+
+export const GroupSchema = z.object({
+  code: z.string().describe("The share code."),
+  share_path: z.string().describe("Path of the page to share, e.g. /g/ABCDEFGHJK. Prefix it with the site's address."),
+  status: GROUP_STATUS.describe("open: people can add. placed: ordered. closed: cancelled or expired."),
+  is_host: z.boolean(),
+  host: z.object({ id: z.string(), name: z.string() }),
+  restaurant: z.object({
+    id: z.string(),
+    name: z.string(),
+    cuisine: z.string(),
+    city: z.string(),
+    accepting_orders: z.boolean(),
+  }),
+  delivery: z
+    .object({ area: z.string().nullable(), city: z.string(), eta_minutes: z.number().int().nullable() })
+    .nullable()
+    .describe("The host's delivery area. Members never see the street address."),
+  members: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      is_host: z.boolean(),
+      is_you: z.boolean(),
+      item_count: z.number().int(),
+      subtotal: z.number().int().describe("What this person's dishes come to."),
+      items: z.array(
+        z.object({
+          dish_id: z.string(),
+          name: z.string(),
+          quantity: z.number().int(),
+          unit_price: z.number().int(),
+          line_total: z.number().int(),
+          veg_type: z.enum(VEG_TYPES),
+          safe_for_them: z
+            .boolean()
+            .describe(
+              "False when the member's diet or allergens changed after adding it. Must be removed before ordering.",
+            ),
+        }),
+      ),
+    }),
+  ),
+  item_count: z.number().int(),
+  total: z.number().int(),
+  currency: z.literal("INR"),
+  budget: BudgetSchema.describe("The host's budget, applied to the whole order."),
+  needs_second_confirmation: z.boolean(),
+  notices: z.array(reason),
+  order: OrderSchema.nullable().describe("The order, once placed, with its live status."),
+  version: z.number().int().describe("Goes up on every change."),
+  expires_at: z.string(),
+});
+
+export const GroupInviteSchema = z.object({
+  code: z.string(),
+  status: GROUP_STATUS,
+  host_name: z.string(),
+  restaurant: z.object({ id: z.string(), name: z.string(), cuisine: z.string(), city: z.string() }),
+  member_count: z.number().int(),
+  joined: z.boolean(),
+});
+
+export const GroupPreviewSchema = z.object({
+  confirmation_id: z.string().describe("Pass this to place the group order. Valid only while nobody changes it."),
+  expires_at: z.string(),
+  expires_in_seconds: z.number().int(),
+  group: GroupSchema,
+  needs_second_confirmation: z.boolean(),
+  second_confirmation_reasons: z.array(z.enum(["HIGH_VALUE", "OVER_BUDGET"])),
+  next_step: z.string(),
+});
+
+export const GroupLinkSchema = z.object({
+  message: z.string(),
+  share_url: z.string().describe("The link to send to friends."),
+  group: GroupSchema,
+});
+
+export const GroupSummarySchema = z.object({
+  code: z.string(),
+  share_path: z.string(),
+  status: GROUP_STATUS,
+  is_host: z.boolean(),
+  host_name: z.string(),
+  restaurant_name: z.string(),
+  member_count: z.number().int(),
+  item_count: z.number().int(),
+  total: z.number().int(),
+  updated_at: z.string(),
+});
+
 /* -------------------------------------------------------------------------- */
 /* Compile-time proof that the services return what the contracts promise.     */
 /* If a view gains or changes a field without the schema following, these      */
@@ -385,4 +481,9 @@ export type ContractChecks = [
   Assignable<typeof PreferencesSchema, PreferencesView>,
   Assignable<typeof ReorderSchema, ReorderView>,
   Assignable<typeof SuggestionsSchema, SuggestionsView>,
+  Assignable<typeof GroupSchema, GroupView>,
+  Assignable<typeof GroupInviteSchema, GroupInviteView>,
+  Assignable<typeof GroupPreviewSchema, GroupPreviewView>,
+  Assignable<typeof GroupSummarySchema, GroupSummaryView>,
+  Assignable<typeof GroupLinkSchema, GroupLinkView>,
 ];

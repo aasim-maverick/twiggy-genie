@@ -333,7 +333,7 @@ const ASKS_FOR_A_PICK =
   /\b(?:recommend|recommendation|suggest|suggestion|surprise me|you pick|you choose|your pick|your choice|what'?s good|whats good|what is good|what can i (?:eat|have|order|get)|what do you have|what are my options|options|show me|menu|popular|best|top rated|trending|kya achha|kya accha|kya hai|kya milega)\b/;
 /** Not about choosing food at all. */
 const OTHER_BUSINESS =
-  /\b(?:track|status|where(?:'s| is)?|kahan|kab|cancel|refund|cart|basket|total|bill|preview|checkout|check out|pay|payment|profile|address|budget|allerg|diet|help|hi|hello|hey|namaste|thanks|thank you|who are you|what can you)\b/;
+  /\b(?:track|status|where(?:'s| is)?|kahan|kab|cancel|refund|cart|basket|total|bill|preview|checkout|check out|pay|payment|profile|address|budget|allerg|diet|help|hi|hello|hey|namaste|thanks|thank you|who are you|what can you|group|friends?|together|share|link|invite|sab ke saath|doston)\b/;
 
 /** Asking for a past order again, in English and Hinglish. */
 const ASKS_FOR_USUAL =

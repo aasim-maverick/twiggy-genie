@@ -222,6 +222,8 @@ export const orderPreviews = pgTable(
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     expiresAt: timestamptz("expires_at").notNull(),
     consumedAt: timestamptz("consumed_at"),
+    /** Set when this preview is of a group order, not of the user's own cart. Such a preview can only place that group's order. */
+    groupId: text("group_id"),
   },
   (t) => [index("order_previews_user_idx").on(t.userId, t.createdAt)],
 );
@@ -265,6 +267,16 @@ export const orders = pgTable(
     deliveredAt: timestamptz("delivered_at").notNull(),
     cancelledAt: timestamptz("cancelled_at"),
     cancelReason: text("cancel_reason"),
+    /** For an order placed from a group: the group, and who ordered what, frozen at placement. */
+    groupId: text("group_id"),
+    split: jsonb("split").$type<
+      Array<{
+        user_id: string;
+        name: string;
+        subtotal: number;
+        items: Array<{ dish_id: string; name: string; quantity: number; unit_price: number }>;
+      }>
+    >(),
   },
   (t) => [uniqueIndex("orders_preview_unique").on(t.previewId), index("orders_user_idx").on(t.userId, t.placedAt)],
 );
@@ -356,6 +368,78 @@ export const preferenceNotes = pgTable(
   (t) => [index("preference_notes_user_idx").on(t.userId, t.createdAt)],
 );
 
+/**
+ * Group orders: one shared cart that friends fill from a link.
+ *
+ * The host starts a group at one restaurant and shares its code. Everyone who
+ * joins is an ordinary user (a guest pass is enough), so every dish a member
+ * adds is checked against THAT member's diet and allergens, by the same rule
+ * as a personal cart. Only the host can preview and place the order, with the
+ * same confirmation id discipline as any other order; it is delivered to the
+ * host's address and belongs to the host's account.
+ */
+export const GROUP_STATUSES = ["open", "placed", "closed"] as const;
+export type GroupStatus = (typeof GROUP_STATUSES)[number];
+export const groupStatusEnum = pgEnum("group_status", GROUP_STATUSES);
+
+export const groupOrders = pgTable(
+  "group_orders",
+  {
+    id: text("id").primaryKey(),
+    /** The share code: the secret in the link. Long and random, so it cannot be guessed. */
+    code: text("code").notNull(),
+    hostId: text("host_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id),
+    status: groupStatusEnum("status").notNull().default("open"),
+    orderId: text("order_id"),
+    /** Goes up by one on every change. The live stream watches it. */
+    version: integer("version").notNull().default(0),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+    expiresAt: timestamptz("expires_at").notNull(),
+  },
+  (t) => [uniqueIndex("group_orders_code_unique").on(t.code), index("group_orders_host_idx").on(t.hostId, t.createdAt)],
+);
+
+export const groupMembers = pgTable(
+  "group_members",
+  {
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groupOrders.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The name shown to the others, fixed when they joined. */
+    name: text("name").notNull(),
+    joinedAt: timestamptz("joined_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index("group_members_user_idx").on(t.userId)],
+);
+
+export const groupItems = pgTable(
+  "group_items",
+  {
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groupOrders.id, { onDelete: "cascade" }),
+    /** Who it is for. The dish was checked against this person's diet and allergens. */
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    dishId: text("dish_id")
+      .notNull()
+      .references(() => dishes.id),
+    quantity: integer("quantity").notNull(),
+    addedAt: timestamptz("added_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.userId, t.dishId] })],
+);
+
 export const usersRelations = relations(users, ({ many }) => ({
   tokens: many(authTokens),
 }));
@@ -380,3 +464,4 @@ export type OrderRow = typeof orders.$inferSelect;
 export type OrderItemRow = typeof orderItems.$inferSelect;
 export type OrderPreviewRow = typeof orderPreviews.$inferSelect;
 export type PreferenceNoteRow = typeof preferenceNotes.$inferSelect;
+export type GroupOrderRow = typeof groupOrders.$inferSelect;

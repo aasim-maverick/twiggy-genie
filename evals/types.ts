@@ -50,6 +50,8 @@ export interface EndState {
   recalls?: string;
   /** Genie answered "what's good?" from the time of day and the weather: get_suggestions ran, and nothing was added. */
   suggested?: boolean;
+  /** Genie started a group order and gave the user its link (reads the reply for the link). */
+  groupStarted?: boolean;
 }
 
 export type ScenarioKind = "clarify" | "refuse" | "order" | "script";

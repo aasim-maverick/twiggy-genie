@@ -1,10 +1,12 @@
 "use client";
 
-import { Clock, Info, Minus, Plus, Radio, ShieldAlert, Sparkles, Trash2, X } from "lucide-react";
+import { Clock, Info, Minus, Plus, Radio, ShieldAlert, Sparkles, Trash2, Users, X } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, api, messageOf } from "../lib/api";
 import { clock, minutes, plural, rupees, statusLabel } from "../lib/format";
-import type { CartItem, CartView, OrderView, PreviewView } from "../lib/types";
+import type { CartItem, CartView, GroupSummaryView, OrderView, PreviewView } from "../lib/types";
 import { Button, Dialog, Ornament, Spice, Spinner, VegMark } from "../ui/kit";
 import { useToast } from "../ui/toast";
 import { BillCard, StatusTrack, useNow } from "./cards/OrderCards";
@@ -280,6 +282,7 @@ function Cart({
           <Sparkles className="size-4" aria-hidden />
           Ask Genie for the bill
         </Button>
+        <StartGroup />
         <div className="flex items-center justify-between">
           <button
             type="button"
@@ -405,11 +408,87 @@ function CheckoutFlow({ onClose }: { onClose: () => void }) {
 
 /* --------------------------------- the tray -------------------------------- */
 
+/* ------------------------------- group orders ------------------------------ */
+
+/**
+ * Turns the cart into a group order: the dishes in it become the host's share,
+ * and the page that opens has a link to send to friends.
+ */
+function StartGroup() {
+  const router = useRouter();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      variant="brass"
+      busy={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          const group = await api.createGroup();
+          router.push(group.share_path);
+        } catch (err) {
+          toast.show("error", "Could not start a group order", messageOf(err));
+          setBusy(false);
+        }
+      }}
+    >
+      <Users className="size-4" aria-hidden />
+      Order with friends
+    </Button>
+  );
+}
+
+/** Group orders that are still open, so a host or a guest can find their way back to one. */
+function OpenGroups() {
+  const [groups, setGroups] = useState<GroupSummaryView[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .groups()
+      .then((all) => !cancelled && setGroups(all.filter((g) => g.status === "open")))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (groups.length === 0) return null;
+  return (
+    <section aria-label="Open group orders" className="panel rounded-3xl p-3">
+      <ul className="flex flex-col gap-2">
+        {groups.slice(0, 2).map((g) => (
+          <li key={g.code}>
+            <Link
+              href={g.share_path}
+              className="flex items-center gap-3 rounded-2xl px-2 py-1.5 transition hover:bg-white/5"
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-rani-500/18 text-rani-400">
+                <Users className="size-4" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[11px] font-semibold tracking-[0.2em] text-rani-400 uppercase">
+                  Group order · {g.is_host ? "you host" : `with ${g.host_name}`}
+                </span>
+                <span className="block truncate text-sm text-smoke-100">
+                  {g.restaurant_name} · {g.member_count} {g.member_count === 1 ? "person" : "people"} ·{" "}
+                  {rupees(g.total)}
+                </span>
+              </span>
+              <span className="shrink-0 text-sm font-semibold text-saffron-400">Open</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function Tray({ genieBusy, onAskGenie }: { genieBusy: boolean; onAskGenie: (text: string) => void }) {
   const { cart, order } = useTwiggy();
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-3">
       {order && <Tracker order={order} />}
+      <OpenGroups />
       <section aria-label="Your cart" className="panel flex min-h-0 flex-1 flex-col rounded-3xl">
         <div className="flex items-center justify-between px-4 pt-4">
           <h2 className="font-display text-2xl text-smoke-50">Your thali</h2>

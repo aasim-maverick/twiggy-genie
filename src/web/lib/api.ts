@@ -1,4 +1,9 @@
 import type {
+  GroupInviteView,
+  GroupPreviewView,
+  GroupSummaryView,
+  GroupView,
+  MenuView,
   NoteView,
   PreferencesView,
   ReorderView,
@@ -159,6 +164,31 @@ export const api = {
     }
     return { text: data?.text ?? "", seconds: data?.seconds ?? 0 };
   },
+
+  /* group orders */
+  menu: (restaurantId: string) => request<MenuView>("GET", `/api/restaurants/${encodeURIComponent(restaurantId)}/menu`),
+  groups: () => request<{ groups: GroupSummaryView[] }>("GET", "/api/groups").then((r) => r.groups),
+  createGroup: (input: { restaurant_id?: string; from_cart?: boolean } = {}) =>
+    request<GroupView>("POST", "/api/groups", input),
+  groupInvite: (code: string) => request<GroupInviteView>("GET", `/api/groups/${encodeURIComponent(code)}/invite`),
+  joinGroup: (code: string) => request<GroupView>("POST", `/api/groups/${encodeURIComponent(code)}/join`, {}),
+  group: (code: string) => request<GroupView>("GET", `/api/groups/${encodeURIComponent(code)}`),
+  addGroupItem: (code: string, dishId: string, quantity = 1) =>
+    request<GroupView>("POST", `/api/groups/${encodeURIComponent(code)}/items`, { dish_id: dishId, quantity }),
+  setGroupItem: (code: string, dishId: string, quantity: number, memberId?: string) =>
+    request<GroupView>("PATCH", `/api/groups/${encodeURIComponent(code)}/items/${encodeURIComponent(dishId)}`, {
+      quantity,
+      ...(memberId ? { member_id: memberId } : {}),
+    }),
+  previewGroup: (code: string) =>
+    request<GroupPreviewView>("POST", `/api/groups/${encodeURIComponent(code)}/preview`, {}),
+  placeGroup: (code: string, confirmationId: string, reconfirmationCode?: string | null) =>
+    request<{ order: OrderView; group: GroupView }>("POST", `/api/groups/${encodeURIComponent(code)}/order`, {
+      confirmation_id: confirmationId,
+      reconfirmation_code: reconfirmationCode ?? null,
+    }),
+  closeGroup: (code: string) => request<GroupView>("POST", `/api/groups/${encodeURIComponent(code)}/close`, {}),
+  groupEventsUrl: (code: string) => `/api/groups/${encodeURIComponent(code)}/events`,
 
   /* conversations with Genie */
   chats: () => request<{ chats: ConversationSummary[] }>("GET", "/api/chats").then((r) => r.chats),

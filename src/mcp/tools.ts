@@ -3,6 +3,7 @@ import {
   CancelledOrderSchema,
   CartChangeSchema,
   CartSchema,
+  GroupLinkSchema,
   MenuSchema,
   NoteEnvelopeSchema,
   OrderListSchema,
@@ -19,6 +20,7 @@ import { ALLERGENS, DIETS, SORTS } from "@/domain";
 import { UserSchema } from "@/api/schemas";
 import { addToCart, clearCart, setCartItemQuantity, viewCart } from "@/services/cart";
 import { getMenu, searchRestaurants } from "@/services/catalogue";
+import { latestGroupLink, startGroupLink } from "@/services/groups";
 import { forgetNote, getPreferences, rememberNote, reorder } from "@/services/memory";
 import { defaultWeather, getSuggestions, type WeatherProvider } from "@/services/suggestions";
 import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder } from "@/services/orders";
@@ -42,6 +44,8 @@ export interface ToolContext {
   now: () => Date;
   /** Where the weather for suggestions comes from. Defaults to Open-Meteo; tests inject their own. */
   weather?: WeatherProvider;
+  /** The site's own address (https://...), for links that are handed to the user. */
+  origin?: string | null;
 }
 
 export interface ToolSpec<Out = unknown> {
@@ -513,5 +517,41 @@ export const TOOLS: ToolSpec[] = [
     annotations: { ...READ, idempotentHint: false, openWorldHint: true },
     run: async (_args, ctx) => getSuggestions(ctx.db, await ctx.user(), ctx.now(), ctx.weather ?? defaultWeather()),
     summarize: (s) => `${s.headline} ${s.summary}`,
+  }),
+
+  /* ============================== group orders ============================== */
+
+  tool({
+    name: "start_group_order",
+    title: "Start a group order to share with friends",
+    description:
+      'Start a group order ("order with friends", "let everyone add their own") at one restaurant and get a link to share. Without ' +
+      "restaurant_id it uses the restaurant of the user's cart, and what is in the cart becomes the user's share. Friends open the link, " +
+      "join with their own diet and allergies, and add their own dishes; each dish is checked against the person adding it. Give the user " +
+      "`share_url`. The user, as host, reviews the bill and places the order on that page: there is no tool that places a group order.",
+    input: {
+      restaurant_id: z
+        .string()
+        .optional()
+        .describe('The restaurant to order from, for example "R001". Leave out to use the restaurant of the cart.'),
+    },
+    output: GroupLinkSchema,
+    annotations: WRITE,
+    run: async (args, ctx) =>
+      startGroupLink(ctx.db, await ctx.user(), { restaurant_id: args.restaurant_id ?? null }, ctx.origin, ctx.now()),
+    summarize: (r) => r.message,
+  }),
+
+  tool({
+    name: "view_group_order",
+    title: "See a group order",
+    description:
+      "Who is in the user's group order, what each person added, what each owes, the link to share, and the order's status once the host " +
+      "has placed it. Without `code` it shows the most recent group order the user hosts or has joined.",
+    input: { code: z.string().optional().describe("The group order's share code. Leave out for the most recent one.") },
+    output: GroupLinkSchema,
+    annotations: READ,
+    run: async (args, ctx) => latestGroupLink(ctx.db, await ctx.user(), args.code, ctx.origin, ctx.now()),
+    summarize: (r) => r.message,
   }),
 ];

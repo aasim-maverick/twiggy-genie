@@ -250,7 +250,12 @@ export async function previewOrder(
       .update(orderPreviews)
       .set({ expiresAt: now })
       .where(
-        and(eq(orderPreviews.userId, user.id), isNull(orderPreviews.consumedAt), gt(orderPreviews.expiresAt, now)),
+        and(
+          eq(orderPreviews.userId, user.id),
+          isNull(orderPreviews.groupId), // a group order's preview is a separate thing and is left alone
+          isNull(orderPreviews.consumedAt),
+          gt(orderPreviews.expiresAt, now),
+        ),
       );
 
     const id = `cnf_${randomBytes(18).toString("base64url")}`;
@@ -298,7 +303,14 @@ export async function getPendingPreview(
   const [preview] = await db
     .select()
     .from(orderPreviews)
-    .where(and(eq(orderPreviews.userId, user.id), isNull(orderPreviews.consumedAt), gt(orderPreviews.expiresAt, now)))
+    .where(
+      and(
+        eq(orderPreviews.userId, user.id),
+        isNull(orderPreviews.groupId),
+        isNull(orderPreviews.consumedAt),
+        gt(orderPreviews.expiresAt, now),
+      ),
+    )
     .orderBy(desc(orderPreviews.createdAt))
     .limit(1);
   if (!preview) return null;
@@ -352,7 +364,8 @@ export async function placeOrder(db: Db, user: UserRow, input: PlaceOrderInput, 
       .where(and(eq(orderPreviews.id, confirmationId), eq(orderPreviews.userId, user.id)))
       .for("update");
 
-    if (!preview) {
+    // A confirmation id minted for a group order can only place that group's order (see services/groups.ts).
+    if (!preview || preview.groupId) {
       throw badRequest(
         "INVALID_CONFIRMATION",
         "That confirmation_id is not valid. Call preview_order to get a new one, and show the order to the user again.",
