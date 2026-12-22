@@ -75,4 +75,6 @@ export const RATE_LIMITS = {
   mcpPerUser: { limit: 600, windowSeconds: 60 },
   /** Per user on Genie: each message costs model calls, so this is tighter than the plain API. */
   chatPerUser: { limit: 30, windowSeconds: 60 },
+  /** Per user on voice transcription: each recording is one model call. */
+  voicePerUser: { limit: 20, windowSeconds: 60 },
 } satisfies Record<string, RateLimitRule>;

@@ -224,6 +224,7 @@ describe("meta", () => {
       "/api/restaurants",
       "/api/restaurants/{id}/menu",
       "/api/suggestions",
+      "/api/voice/transcribe",
     ]);
     expect(doc.components.securitySchemes).toHaveProperty("bearerAuth");
   });

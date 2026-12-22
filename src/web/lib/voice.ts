@@ -89,8 +89,148 @@ export const SEND_DELAY_MS = 1600;
 export const MIC_LABEL = {
   idle: "Speak to Genie",
   listening: "Listening. Tap to stop",
+  transcribing: "Working out what you said",
   unsupported: "Voice input is not available in this browser",
   denied: "Microphone access was blocked. Allow it in the browser to speak to Genie",
 } as const;
 
 export type MicState = keyof typeof MIC_LABEL;
+
+/* -------------------------------------------------------------------------- */
+/* Recording, for browsers without speech recognition of their own             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Which engine turns speech into text.
+ *   browser  the browser's own recognition: free, instant, words appear as you speak.
+ *   server   the page records a few seconds and Twiggy's server transcribes them with the
+ *            language model. Used where the browser cannot: Firefox has no recognition,
+ *            and Brave has the API with no service behind it, so it starts and stops at once.
+ */
+export type VoiceEngine = "browser" | "server";
+
+/** Errors that mean the browser's recognition will never work here, as opposed to "try again". */
+const DEAD_RECOGNITION = new Set(["network", "service-not-allowed", "language-not-supported"]);
+
+/**
+ * Should a failed attempt at browser recognition switch this browser to recording?
+ * Yes when the browser said its speech service is unreachable, and yes when it gave up
+ * almost at once with no words and no reason, which is how Brave behaves.
+ */
+export function recognitionIsDead(outcome: {
+  error: string | null;
+  heardAnything: boolean;
+  elapsedMs: number;
+}): boolean {
+  if (outcome.heardAnything) return false;
+  if (outcome.error && DEAD_RECOGNITION.has(outcome.error)) return true;
+  // "no-speech" and "aborted" are ordinary; an instant, silent end is not.
+  return outcome.error === null && outcome.elapsedMs < 1200;
+}
+
+export const WAV_SAMPLE_RATE = 16_000;
+
+/** Many channels to one, by averaging. */
+export function mixToMono(channels: readonly Float32Array[]): Float32Array {
+  if (channels.length === 1) return channels[0]!;
+  const length = Math.min(...channels.map((c) => c.length));
+  const out = new Float32Array(length);
+  for (const channel of channels) for (let i = 0; i < length; i++) out[i]! += channel[i]! / channels.length;
+  return out;
+}
+
+/**
+ * Brings a recording down to 16 kHz, which is all speech needs and makes the
+ * upload about a third of the size. Each output sample is the average of the
+ * input samples it replaces, which also keeps high frequencies from folding
+ * back into the voice.
+ */
+export function downsample(samples: Float32Array, fromRate: number, toRate = WAV_SAMPLE_RATE): Float32Array {
+  if (fromRate <= toRate) return samples;
+  const ratio = fromRate / toRate;
+  const out = new Float32Array(Math.floor(samples.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(samples.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += samples[j]!;
+    out[i] = sum / Math.max(1, end - start);
+  }
+  return out;
+}
+
+/** 16-bit mono PCM in a WAV container: the plainest audio format there is, and one every speech model reads. */
+export function encodeWav(samples: Float32Array, sampleRate = WAV_SAMPLE_RATE): Uint8Array {
+  const bytes = new Uint8Array(44 + samples.length * 2);
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, value: string) => {
+    for (let i = 0; i < value.length; i++) bytes[at + i] = value.charCodeAt(i);
+  };
+  text(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  view.setUint32(16, 16, true); // size of the format block
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true); // bytes per second
+  view.setUint16(32, 2, true); // bytes per sample
+  view.setUint16(34, 16, true); // bits per sample
+  text(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]!));
+    view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return bytes;
+}
+
+/** How loud a stretch of audio is: root mean square, 0 (silence) to 1. */
+export function loudness(samples: Float32Array): number {
+  if (samples.length === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) sum += samples[i]! * samples[i]!;
+  return Math.sqrt(sum / samples.length);
+}
+
+export interface SilenceOptions {
+  /** Loudness above this counts as speech. */
+  threshold?: number;
+  /** Stop this long after the speaker goes quiet. */
+  silenceMs?: number;
+  /** Give up if nobody has spoken by now. */
+  waitForSpeechMs?: number;
+  /** Never record longer than this. */
+  maxMs?: number;
+}
+
+export type ListenVerdict = "keep-listening" | "finished" | "nothing-said";
+
+/**
+ * Decides when a recording is over, the way a person would: wait for the
+ * speaker to start, then stop a moment after they stop. Without it the user
+ * would have to tap the microphone a second time to say "I'm done".
+ * Fed with a loudness reading every 100 ms or so; pure, so it is tested with
+ * made-up readings and a made-up clock.
+ */
+export function silenceDetector(startedAt: number, options: SilenceOptions = {}) {
+  const threshold = options.threshold ?? 0.018;
+  const silenceMs = options.silenceMs ?? 1300;
+  const waitForSpeechMs = options.waitForSpeechMs ?? 6000;
+  const maxMs = options.maxMs ?? 20_000;
+  let spokeAt: number | null = null;
+  let lastLoudAt: number | null = null;
+  return {
+    hasSpeech: () => spokeAt !== null,
+    feed(level: number, now: number): ListenVerdict {
+      if (level >= threshold) {
+        spokeAt ??= now;
+        lastLoudAt = now;
+      }
+      if (now - startedAt >= maxMs) return spokeAt === null ? "nothing-said" : "finished";
+      if (spokeAt === null) return now - startedAt >= waitForSpeechMs ? "nothing-said" : "keep-listening";
+      return now - (lastLoudAt ?? now) >= silenceMs ? "finished" : "keep-listening";
+    },
+  };
+}

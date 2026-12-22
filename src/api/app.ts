@@ -14,6 +14,7 @@ import { meRoutes } from "./routes/me";
 import { memoryRoutes } from "./routes/memory";
 import { metaRoutes } from "./routes/meta";
 import { orderRoutes } from "./routes/orders";
+import { voiceRoutes } from "./routes/voice";
 
 /**
  * Builds the Twiggy Commerce API: a plain Hono app that speaks the Web
@@ -47,6 +48,7 @@ export function createApi(deps: ApiDeps) {
     c.set("clock", deps.now ?? (() => new Date()));
     c.set("sleep", deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))));
     c.set("weather", deps.weather ?? defaultWeather());
+    c.set("transcriber", deps.transcriber);
     if (deps.genieModel) c.set("genieModel", deps.genieModel());
     await next();
   });
@@ -63,6 +65,7 @@ export function createApi(deps: ApiDeps) {
   app.route("/", cartRoutes);
   app.route("/", orderRoutes);
   app.route("/", chatRoutes);
+  app.route("/", voiceRoutes);
 
   app.openAPIRegistry.registerComponent("securitySchemes", "bearerAuth", {
     type: "http",

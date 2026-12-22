@@ -9,6 +9,7 @@ import {
   CloudSun,
   History,
   Hourglass,
+  LoaderCircle,
   MapPin,
   Mic,
   MicOff,
@@ -451,7 +452,13 @@ function Composer({
         onChange={(e) => onText(e.target.value)}
         onKeyDown={onKeyDown}
         placeholder={
-          listening ? (voice.lang === "hi-IN" ? "बोलिए, सुन रहा हूँ…" : "Listening… boliye") : "Apni farmaish likhiye…"
+          voice.mic === "transcribing"
+            ? "Working out what you said…"
+            : listening
+              ? voice.lang === "hi-IN"
+                ? "बोलिए, सुन रहा हूँ…"
+                : "Listening… boliye"
+              : "Apni farmaish likhiye…"
         }
         className="max-h-40 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-[15px] text-smoke-50 placeholder:text-smoke-600 focus:outline-none"
       />
@@ -490,7 +497,7 @@ function Composer({
       {voice.canListen && (
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || voice.mic === "transcribing"}
           onClick={() => {
             if (pendingSend) onCancelPending();
             else if (listening) voice.stopListening();
@@ -509,6 +516,8 @@ function Composer({
           {listening && <span className="absolute inset-0 animate-ping rounded-full bg-rani-500/30" aria-hidden />}
           {voice.mic === "denied" ? (
             <MicOff className="relative size-4.5" aria-hidden />
+          ) : voice.mic === "transcribing" ? (
+            <LoaderCircle className="relative size-4.5 animate-spin" aria-hidden />
           ) : (
             <Mic className="relative size-4.5" aria-hidden />
           )}
@@ -774,6 +783,7 @@ export function ChatView({
             text={draft}
             onText={(text) => {
               setHeard(null);
+              voice.clearNotice();
               setDraft(text);
             }}
             onSend={(text) => send(text)}
@@ -782,12 +792,19 @@ export function ChatView({
             pendingSend={heard !== null}
             onCancelPending={() => setHeard(null)}
           />
-          <p className="mt-2 text-center text-[11px] text-smoke-600">
+          <p
+            className={`mt-2 text-center text-[11px] ${voice.notice && heard === null ? "text-rani-400" : "text-smoke-600"}`}
+            role={voice.notice ? "status" : undefined}
+          >
             {heard !== null
               ? "Heard you. Sending in a moment: type or tap the mic to change it."
-              : voice.canListen
-                ? "Diet, allergies, the ₹2,000 double-check and the final yes are enforced by Twiggy in code, not by the AI. Voice is recognised by your browser; Twiggy receives only the text."
-                : "Diet, allergies, the ₹2,000 double-check and the final yes are enforced by Twiggy in code, not by the AI."}
+              : voice.notice
+                ? voice.notice
+                : voice.engine === "server"
+                  ? "Rules are enforced by Twiggy in code, not by the AI. This browser has no speech recognition of its own, so a voice recording is sent to Twiggy, transcribed by the AI model and not stored."
+                  : voice.engine === "browser"
+                    ? "Diet, allergies, the ₹2,000 double-check and the final yes are enforced by Twiggy in code, not by the AI. Voice is recognised by your browser; Twiggy receives only the text."
+                    : "Diet, allergies, the ₹2,000 double-check and the final yes are enforced by Twiggy in code, not by the AI."}
           </p>
         </div>
       </div>

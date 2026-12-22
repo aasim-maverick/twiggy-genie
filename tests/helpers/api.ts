@@ -1,6 +1,7 @@
 import type { ResolvedModel } from "@/agent/model";
 import { createApi } from "@/api/app";
 import type { WeatherProvider } from "@/services/suggestions";
+import type { Transcriber } from "@/services/transcribe";
 import { createTestDb, type TestDb } from "./db";
 
 export interface TestApi {
@@ -27,6 +28,7 @@ export async function createTestApi(
     genieModel?: () => ResolvedModel;
     sleep?: (ms: number, clock: { now: Date }) => Promise<unknown>;
     weather?: WeatherProvider;
+    transcriber?: Transcriber;
   } = {},
 ): Promise<TestApi> {
   const t = await createTestDb();
@@ -37,6 +39,7 @@ export async function createTestApi(
     genieModel: options.genieModel,
     sleep: options.sleep ? (ms) => options.sleep!(ms, clock) : undefined,
     weather: options.weather,
+    transcriber: options.transcriber,
   });
 
   const call: TestApi["call"] = (method, path, opts = {}) => {

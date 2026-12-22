@@ -2,6 +2,7 @@ import type { ResolvedModel } from "@/agent/model";
 import type { Db } from "@/db/client";
 import type { AuthContext } from "@/services/auth";
 import type { WeatherProvider } from "@/services/suggestions";
+import type { Transcriber } from "@/services/transcribe";
 
 /** What the API needs from the outside world. Tests pass an in-memory database and a fixed clock. */
 export interface ApiDeps {
@@ -13,6 +14,8 @@ export interface ApiDeps {
   sleep?: (ms: number) => Promise<unknown>;
   /** Tests inject the weather. Production asks Open-Meteo (see src/services/suggestions.ts). */
   weather?: WeatherProvider;
+  /** Tests inject the speech-to-text function. Production asks the language model. */
+  transcriber?: Transcriber;
 }
 
 export type ApiEnv = {
@@ -26,5 +29,6 @@ export type ApiEnv = {
     clock: () => Date;
     sleep: (ms: number) => Promise<unknown>;
     weather: WeatherProvider;
+    transcriber: Transcriber | undefined;
   };
 };

@@ -167,7 +167,7 @@ Genie orders through the same MCP tools as any other assistant. What makes it tr
 - **The bill** is a paper receipt with the confirmation id's last characters and a countdown. It is stamped Placed, Expired, Cart changed or Superseded as its fate becomes known. "Yes, place it" sends an ordinary message through the same gate as a typed yes.
 - **Your thali**, the live cart panel: it updates the moment a cart tool finishes, has its own steppers (no model call), a budget meter, and a manual checkout that walks the same preview, confirm and second-confirm steps by hand.
 - **Live order tracking, pushed**: the browser holds a server-sent event stream open and the server pushes each status change the moment it happens. Each one appears as a line in the chat ("Chaat Hub 1 ne order accept kar liya"), in the place where it happened, and is still there after a reload. On the road, a small map shows the rider moving from the kitchen to your door. Cancel works until the rider picks up.
-- **Voice**: a microphone in the message box (English or Hindi), and a speaker that reads Genie's replies and the pushed order updates aloud. After a spoken turn the microphone reopens by itself, so an order can be placed hands-free. What was heard is shown for a moment before it is sent. See [Voice, Hindi and Hinglish](#voice-hindi-and-hinglish).
+- **Voice**: a microphone in the message box (English or Hindi), and a speaker that reads Genie's replies and the pushed order updates aloud. After a spoken turn the microphone reopens by itself, so an order can be placed hands-free. What was heard is shown for a moment before it is sent. It works in every current browser, including Brave and Firefox, which have no speech recognition of their own. See [Voice, Hindi and Hinglish](#voice-hindi-and-hinglish).
 - **Right now**: the empty chat opens with ideas for this hour and this weather ("Baarish ho rahi hai, Bengaluru. Kuch garma-garam?"), each with a dish you can add in one tap.
 - **Memory**: a "Your usual" card on the empty chat, a "From memory" card when the cart is refilled from a past order (with anything that had to be left out, and why), and a note with Undo whenever Genie saves something you said about your taste.
 - Conversations are stored on the server and listed in the sidebar. Works on a phone: the sidebar and the cart become drawers.
@@ -343,12 +343,19 @@ curl -s -X POST $B/api/me/preferences/notes -H "$A" -H "$J" -d '{"text":"likes i
 
 ## Voice, Hindi and Hinglish
 
-**Voice in and out** uses the browser's own Web Speech API. Twiggy never receives audio, nothing is recorded, and it costs nothing.
+**Voice in and out.** Speech out is the browser's speech synthesis. Speech in has two engines, chosen automatically:
 
-- Tap the microphone and speak. The words appear in the message box as you say them, stay there for a moment, and are then sent as an ordinary chat message. So a spoken "yes" goes through exactly the same policy and confirmation gate as a typed one, and a misheard sentence can be stopped by typing or tapping the mic again.
+| Engine | Where | How | What reaches Twiggy |
+|---|---|---|---|
+| Browser | Chrome, Edge, Safari | The browser's own speech recognition. Words appear as you speak. | Only the text. |
+| Server | Firefox (no speech recognition) and Brave (has the API, but no speech service behind it, so it starts and stops in the same instant) | The page records until you stop talking, turns it into a small 16 kHz WAV file and posts it to `POST /api/voice/transcribe`, where Genie's language model writes down what was said. | A recording of a few seconds, transcribed and not stored. One small model call per sentence. |
+
+If the browser's own recognition turns out to be dead, the app notices (it ends at once, with no words) and switches to recording in the same tap, then remembers that for next time.
+
+- Tap the microphone and speak. What was heard is put in the message box, stays there for a moment, and is then sent as an ordinary chat message. So a spoken "yes" goes through exactly the same policy and confirmation gate as a typed one, and a misheard sentence can be stopped by typing or tapping the mic again. The transcription endpoint itself only returns text; it cannot add, order or change anything.
 - Genie's reply is read aloud, in a Hindi voice for Hindi and an Indian English voice otherwise, with the things that only make sense on a screen (ids, rupee signs, list markers) turned into speech. Pushed order updates are read too.
 - After a spoken turn the microphone opens again when Genie stops talking: "add two masala dosas", "yes, place it", hands-free.
-- Browser support: recognition works in Chrome, Edge and Safari, not in Firefox. Where a half is missing its button is hidden and typing works as always.
+- When something goes wrong the app says what: the microphone is blocked, there is none, nothing was heard, or the model was too busy to transcribe.
 
 **Hindi and Hinglish.** People order in English, in Hinglish ("kuch teekha khana 250 ke andar") and in Hindi, which speech recognition writes in Devanagari ("मुझे 250 के अंदर कुछ तीखा खाना चाहिए"). The model understands all three. The code that must not depend on a model (the search parser, the yes and no of the turn policy, the budget reader) is written against Roman letters, so [`src/domain/hinglish.ts`](src/domain/hinglish.ts) brings Hindi to that form first: a lexicon for menu and ordering words ("पनीर" is "paneer", "ऑर्डर" is "order"), letter-by-letter transliteration with Hindi's silent vowels dropped for everything else, and a few word-order rules ("moongfali ke bina" becomes "without peanut"). The result: "हाँ, ऑर्डर कर दो" unlocks the order exactly as "yes, place it" does, "मूंगफली के बिना" excludes peanuts, and "२५० के अंदर" is a budget that is enforced in code. Genie replies in the language and script it was addressed in.
 
@@ -411,4 +418,4 @@ With the server running, open `/api/docs` for the interactive reference, or fetc
 - `src/api`: the Commerce API on Hono, mounted under `/api`, with OpenAPI generated from the same Zod schemas that validate requests.
 - `src/web` and `src/app`: the web app. Pages are static shells; everything live comes from the REST API in the browser. The logic that turns a streamed reply into trace rows and cards (`src/web/lib/trace.ts`) is pure and tested.
 - `evals`: the eval script. Scenarios, a simulated user, an HTTP client, an independent answer key, code graders and the report generator.
-- `tests`: Vitest suite running against real in-memory Postgres, 721 tests, including an official MCP client driving `/mcp` end to end, a scripted model that tries to order without consent, the rules that decide what the chat shows, a whole delivery streamed over server-sent events in milliseconds, and the eval graders themselves.
+- `tests`: Vitest suite running against real in-memory Postgres, 737 tests, including an official MCP client driving `/mcp` end to end, a scripted model that tries to order without consent, the rules that decide what the chat shows, a whole delivery streamed over server-sent events in milliseconds, and the eval graders themselves.

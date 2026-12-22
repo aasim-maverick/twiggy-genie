@@ -131,6 +131,35 @@ export const api = {
 
   suggestions: () => request<SuggestionsView>("GET", "/api/suggestions"),
 
+  /** Speech to text on the server, for browsers with no recognition of their own. The body is a WAV file. */
+  transcribe: async (wav: Uint8Array, lang: "en-IN" | "hi-IN"): Promise<{ text: string; seconds: number }> => {
+    let res: Response;
+    try {
+      res = await fetch(`/api/voice/transcribe?lang=${lang}`, {
+        method: "POST",
+        headers: { "content-type": "audio/wav" },
+        body: wav as BodyInit,
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+    } catch {
+      throw new ApiError("NETWORK", 0, "Could not reach Twiggy. Check your connection and try again.");
+    }
+    const data = (await res.json().catch(() => null)) as {
+      text?: string;
+      seconds?: number;
+      error?: ErrorBody["error"];
+    } | null;
+    if (!res.ok) {
+      throw new ApiError(
+        data?.error?.code ?? "HTTP_ERROR",
+        res.status,
+        data?.error?.message ?? "Could not transcribe that.",
+      );
+    }
+    return { text: data?.text ?? "", seconds: data?.seconds ?? 0 };
+  },
+
   /* conversations with Genie */
   chats: () => request<{ chats: ConversationSummary[] }>("GET", "/api/chats").then((r) => r.chats),
   chat: (id: string) =>
