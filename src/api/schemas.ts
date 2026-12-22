@@ -68,6 +68,14 @@ export const SignupSchema = z
   })
   .openapi("Signup");
 
+export const GuestSchema = z
+  .object({
+    ...profileFields,
+    diet: z.string().max(30).openapi({ example: "veg" }),
+    address: AddressInput.openapi({ description: "Required: at least a city." }),
+  })
+  .openapi("Guest");
+
 export const LoginSchema = z
   .object({
     email: z.string().max(254).openapi({ example: "asha@example.com" }),

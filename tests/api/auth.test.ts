@@ -118,6 +118,49 @@ describe("signup", () => {
   });
 });
 
+describe("guest pass", () => {
+  const guest = (json: Record<string, unknown>, ip = "172.20.0.1") =>
+    api.call("POST", "/api/auth/guest", { json, headers: { "x-forwarded-for": ip } });
+
+  it("creates an isolated user with the chosen profile and a browser session", async () => {
+    const res = await guest({ diet: "jain", allergens: ["peanuts"], default_budget: 400, address: { city: "Pune" } });
+    expect(res.status).toBe(201);
+    const { user } = await res.json();
+    expect(user).toMatchObject({
+      email: null,
+      name: "Guest",
+      diet: "jain",
+      allergens: ["peanut"],
+      default_budget: 400,
+      is_eval: true,
+    });
+    expect(user.address.city).toBe("Pune");
+
+    const cookie = sessionCookieFrom(res);
+    const me = await api.call("GET", "/api/me", { cookie });
+    expect((await me.json()).user.id).toBe(user.id);
+
+    // Two guests never share anything.
+    const other = await guest({ diet: "veg", address: { city: "Pune" } });
+    expect((await other.json()).user.id).not.toBe(user.id);
+  });
+
+  it("is strict about the profile: a guest picks from a form", async () => {
+    expect((await guest({ address: { city: "Pune" } })).status).toBe(400);
+    expect((await guest({ diet: "veg" })).status).toBe(400);
+    expect((await guest({ diet: "fruitarian", address: { city: "Pune" } })).status).toBe(400);
+    expect((await guest({ diet: "veg", address: { city: "Atlantis" } })).status).toBe(400);
+  });
+
+  it("issues a session cookie, not a bearer token", async () => {
+    const res = await guest({ diet: "veg", address: { city: "Delhi" } });
+    const cookie = sessionCookieFrom(res);
+    const token = cookie.split("=")[1]!;
+    expect(token).toMatch(/^twg_sess_/);
+    expect((await api.call("GET", "/api/me", { headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
+  });
+});
+
 describe("login and logout", () => {
   it("logs in with the right password", async () => {
     await signUp({ email: "login@example.com" });

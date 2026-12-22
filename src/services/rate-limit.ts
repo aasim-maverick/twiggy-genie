@@ -66,6 +66,8 @@ export const RATE_LIMITS = {
   /** Per email: slows down guessing one account from many IPs. */
   loginPerEmail: { limit: 10, windowSeconds: 15 * 60 },
   signupPerIp: { limit: 20, windowSeconds: 60 * 60 },
+  /** Guest passes are cheap to create but still rows in a database. */
+  guestPerIp: { limit: 60, windowSeconds: 60 * 60 },
   /** Generous: an automated test harness may mint a token per test, in parallel. */
   evalTokenPerIp: { limit: 300, windowSeconds: 60 },
   apiTokenPerUser: { limit: 30, windowSeconds: 60 * 60 },

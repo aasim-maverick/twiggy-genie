@@ -1,14 +1,241 @@
 @import "tailwindcss";
 
-/* Placeholder palette. The real design system arrives with the Genie web app. */
+/*
+ * Twiggy Genie design tokens.
+ *
+ * The idea: a night bazaar lit by an oil lamp. Deep indigo sky, brass that
+ * catches the light, saffron for the flame and for anything the user should
+ * press. Paper (the bill) is the one light surface, so the thing you are about
+ * to pay for is the brightest thing on the screen.
+ */
+@theme inline {
+  --font-display: var(--font-yatra), "Georgia", serif;
+  --font-sans: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "SFMono-Regular", monospace;
+
+  --color-night-950: #0b0817;
+  --color-night-900: #120e24;
+  --color-night-850: #171231;
+  --color-night-800: #1d173d;
+  --color-night-700: #2a2256;
+  --color-night-600: #3b3172;
+  --color-night-500: #55489a;
+
+  --color-smoke-50: #f6f3ff;
+  --color-smoke-100: #e9e4f8;
+  --color-smoke-300: #c3b9e6;
+  --color-smoke-400: #a399cd;
+  --color-smoke-500: #867cb1;
+  --color-smoke-600: #675e8f;
+
+  --color-brass-200: #fbe6b4;
+  --color-brass-300: #f5d285;
+  --color-brass-400: #e8b653;
+  --color-brass-500: #d2982c;
+  --color-brass-600: #a9741b;
+  --color-brass-700: #7a5212;
+
+  --color-saffron-300: #ffc078;
+  --color-saffron-400: #ffa040;
+  --color-saffron-500: #ff8419;
+  --color-saffron-600: #e56a05;
+
+  --color-rani-400: #f062ab;
+  --color-rani-500: #dd3f93;
+
+  --color-mint-400: #4fd69c;
+  --color-mint-500: #2bb67b;
+  --color-chilli-400: #ff6b6b;
+  --color-chilli-500: #ef4444;
+  --color-egg-400: #ffd166;
+
+  --color-paper-50: #fdf6e3;
+  --color-paper-100: #f7ecd0;
+  --color-paper-200: #ecdcb4;
+  --color-ink-900: #2a1b08;
+  --color-ink-700: #5b4424;
+  --color-ink-500: #8a7350;
+
+  --animate-flicker: flicker 2.4s ease-in-out infinite;
+  --animate-twinkle: twinkle 4s ease-in-out infinite;
+  --animate-rise: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-wisp: wisp 5s ease-in-out infinite;
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-stamp: stamp 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+}
+
+@keyframes flicker {
+  0%,
+  100% {
+    transform: scale(1) rotate(-1deg);
+    opacity: 1;
+  }
+  30% {
+    transform: scale(1.06, 0.95) rotate(2deg);
+    opacity: 0.92;
+  }
+  60% {
+    transform: scale(0.96, 1.07) rotate(-2deg);
+    opacity: 1;
+  }
+}
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes wisp {
+  0% {
+    stroke-dashoffset: 120;
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    stroke-dashoffset: -120;
+    opacity: 0;
+  }
+}
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.8) rotate(-18deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(-8deg);
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
 :root {
-  --night: #140f24;
-  --lamp: #f5b544;
-  --smoke: #e9e4f5;
+  color-scheme: dark;
+}
+
+html {
+  background: var(--color-night-950);
 }
 
 body {
-  background: var(--night);
-  color: var(--smoke);
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  background:
+    radial-gradient(1200px 600px at 85% -10%, rgb(221 63 147 / 0.1), transparent 60%),
+    radial-gradient(900px 500px at 0% 0%, rgb(85 72 154 / 0.28), transparent 60%),
+    radial-gradient(700px 500px at 50% 110%, rgb(255 132 25 / 0.08), transparent 60%), var(--color-night-950);
+  background-attachment: fixed;
+  color: var(--color-smoke-100);
+  font-family: var(--font-sans);
+  font-optical-sizing: auto;
+}
+
+::selection {
+  background: rgb(255 132 25 / 0.35);
+}
+
+/* Thin, quiet scrollbars that match the night. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-night-600) transparent;
+}
+
+/* In the base layer, so a component can still opt out with a utility class. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-saffron-400);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+}
+
+/* A panel: slightly lifted night glass with a brass hairline. */
+@utility panel {
+  background: linear-gradient(180deg, rgb(29 23 61 / 0.82), rgb(18 14 36 / 0.88));
+  border: 1px solid rgb(232 182 83 / 0.16);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.04) inset,
+    0 20px 40px -24px rgb(0 0 0 / 0.7);
+  backdrop-filter: blur(10px);
+}
+
+/* Brass text with a little shine, for the wordmark and big numbers. */
+@utility text-brass-shine {
+  background: linear-gradient(180deg, #fff6dc 0%, #fbe6b4 30%, #f0c468 65%, #d9a23a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* The bill: cream paper with a torn bottom edge. */
+@utility paper {
+  background:
+    repeating-linear-gradient(0deg, rgb(122 82 18 / 0.035) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, var(--color-paper-50), var(--color-paper-100));
+  color: var(--color-ink-900);
+}
+@utility torn-bottom {
+  --tooth: 9px;
+  mask:
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--tooth) * 2)
+      var(--tooth) repeat-x,
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth)) no-repeat;
+  padding-bottom: calc(var(--tooth) + 0.75rem);
+}
+
+/* Dotted leader between a dish and its price, as on a printed bill. */
+@utility leader {
+  flex: 1;
+  border-bottom: 1.5px dotted currentColor;
+  opacity: 0.35;
+  transform: translateY(-4px);
+  margin-inline: 0.5rem;
+  min-width: 1rem;
+}
+
+@utility skeleton {
+  background: linear-gradient(90deg, rgb(59 49 114 / 0.25) 25%, rgb(85 72 154 / 0.4) 37%, rgb(59 49 114 / 0.25) 63%);
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+  border-radius: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

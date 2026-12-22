@@ -1,10 +1,10 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { login, logout, normalizeEmail, signup } from "@/services/auth";
+import { createGuestUser, login, logout, normalizeEmail, signup } from "@/services/auth";
 import { toPublicUser } from "@/services/profile";
 import { enforceRateLimit, RATE_LIMITS } from "@/services/rate-limit";
 import type { ApiEnv } from "../context";
 import { clearSessionCookie, clientIp, sessionToken, setSessionCookie } from "../http";
-import { errorJson, LoginSchema, SignupSchema, UserEnvelope } from "../schemas";
+import { errorJson, GuestSchema, LoginSchema, SignupSchema, UserEnvelope } from "../schemas";
 
 const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
 
@@ -19,6 +19,22 @@ const signupRoute = createRoute({
     201: { description: "Account created and signed in.", content: json(UserEnvelope) },
     400: errorJson("Invalid input."),
     409: errorJson("Email already registered."),
+    429: errorJson("Too many attempts."),
+  },
+});
+
+const guestRoute = createRoute({
+  method: "post",
+  path: "/auth/guest",
+  tags: ["Auth"],
+  summary: "Enter as a guest",
+  description:
+    "Creates a throwaway user with the given profile and signs the browser in, no email or password needed. " +
+    "Guests are full, isolated users; they are removed after 30 days.",
+  request: { body: { content: json(GuestSchema), required: true } },
+  responses: {
+    201: { description: "Guest created and signed in.", content: json(UserEnvelope) },
+    400: errorJson("Invalid input."),
     429: errorJson("Too many attempts."),
   },
 });
@@ -53,6 +69,16 @@ authRoutes.openapi(signupRoute, async (c) => {
   await enforceRateLimit(db, `signup:ip:${clientIp(c)}`, RATE_LIMITS.signupPerIp, now);
 
   const { user, session } = await signup(db, c.req.valid("json"), now);
+  setSessionCookie(c, session.token);
+  return c.json({ user: toPublicUser(user) }, 201);
+});
+
+authRoutes.openapi(guestRoute, async (c) => {
+  const db = c.get("db");
+  const now = c.get("now");
+  await enforceRateLimit(db, `guest:ip:${clientIp(c)}`, RATE_LIMITS.guestPerIp, now);
+
+  const { user, session } = await createGuestUser(db, c.req.valid("json"), now);
   setSessionCookie(c, session.token);
   return c.json({ user: toPublicUser(user) }, 201);
 });

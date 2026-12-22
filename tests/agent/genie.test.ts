@@ -215,6 +215,32 @@ describe("asks again above ₹2,000, with a human turn in between", () => {
   });
 });
 
+describe("a yes must be a yes to the order", () => {
+  it("does not place the order when a bare yes answers a different question", async () => {
+    const u = await newUser();
+    await say(u.id, u.chat, "order a masala dosa", orderDosa);
+
+    // A detour: the user asks something, Genie answers with a question of its own. The preview is still valid.
+    await say(u.id, u.chat, "is that dish very spicy?", [{ text: "It is medium spicy. Want something milder?" }]);
+
+    const yes = await say(u.id, u.chat, "yes", [
+      { calls: [{ name: "place_order", input: {} }] },
+      { text: "Let me find something milder." },
+    ]);
+    expect(yes.result.plan).toMatchObject({ mode: "act", code: "YES_TO_SOMETHING_ELSE" });
+    expect(yes.result.tools[0]!.output?.error?.code).toBe("CONFIRMATION_GATE");
+    expect(await ordersOf(u.session)).toHaveLength(0);
+
+    // Naming the order is unambiguous, so that still works after the detour.
+    const explicit = await say(u.id, u.chat, "place the order", [
+      { calls: [{ name: "place_order" }] },
+      { text: "Placed!" },
+    ]);
+    expect(explicit.result.plan).toMatchObject({ mode: "confirm", code: "CONFIRMED" });
+    expect(await ordersOf(u.session)).toHaveLength(1);
+  });
+});
+
 describe("clarify mode", () => {
   it('gives the model no tools for "something nice", so it can only ask', async () => {
     const u = await newUser({ diet: "veg", city: "Delhi" });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isAffirmative,
   isBareReference,
+  isExplicitOrderConfirmation,
   isNegative,
   isVagueFoodRequest,
   planTurn,
@@ -21,6 +22,7 @@ const signals = (over: Partial<TurnSignals>): TurnSignals => ({
   hasSpecifics: false,
   previousTurnWasQuestion: false,
   previousTurnShowedSomething: false,
+  previewJustPresented: false,
   ...over,
 });
 
@@ -128,10 +130,37 @@ describe("isVagueFoodRequest", () => {
   );
 });
 
+describe("isExplicitOrderConfirmation: a yes that says what it is a yes to", () => {
+  it.each(["place it", "yes place the order", "confirm", "order kar do", "go ahead and book it"])("explicit: %s", (t) =>
+    expect(isExplicitOrderConfirmation(t)).toBe(true),
+  );
+  it.each(["yes", "ok", "haan", "sure", "sounds good", "place it but add a lassi", "don't place it"])(
+    "not explicit: %s",
+    (t) => expect(isExplicitOrderConfirmation(t)).toBe(false),
+  );
+});
+
 describe("planTurn", () => {
   it("unlocks place_order only for a clean yes to a waiting preview", () => {
-    const plan = planTurn(signals({ text: "yes", pendingPreview: preview, cartEmpty: false }));
+    const plan = planTurn(
+      signals({ text: "yes", pendingPreview: preview, cartEmpty: false, previewJustPresented: true }),
+    );
     expect(plan).toMatchObject({ mode: "confirm", code: "CONFIRMED", allowPlaceOrder: true });
+  });
+
+  it("does not read a bare yes as a confirmation when the preview is not what Genie last showed", () => {
+    // Preview shown, then the user asked something else and Genie answered with a question of its own.
+    for (const text of ["yes", "ok", "haan", "sure, thanks"]) {
+      const plan = planTurn(signals({ text, pendingPreview: preview, cartEmpty: false, previewJustPresented: false }));
+      expect(plan, text).toMatchObject({ mode: "act", code: "YES_TO_SOMETHING_ELSE", allowPlaceOrder: false });
+    }
+  });
+
+  it("accepts a yes that names the order even after a detour", () => {
+    for (const text of ["place the order", "yes, place it", "confirm", "order kar do", "ok go ahead and order it"]) {
+      const plan = planTurn(signals({ text, pendingPreview: preview, cartEmpty: false, previewJustPresented: false }));
+      expect(plan, text).toMatchObject({ mode: "confirm", allowPlaceOrder: true });
+    }
   });
 
   it("does not unlock on yes when no preview is waiting", () => {
@@ -148,6 +177,7 @@ describe("planTurn", () => {
       signals({
         text: "yes",
         cartEmpty: false,
+        previewJustPresented: true,
         pendingPreview: { ...preview, total: 3430, needsSecondConfirmation: true, reconfirmationCode: "rc_1" },
       }),
     );
@@ -207,9 +237,13 @@ describe("planTurn", () => {
     ];
     for (const text of texts) {
       for (const pendingPreview of [null, preview]) {
-        const plan = planTurn(signals({ text, pendingPreview, cartEmpty: pendingPreview === null }));
-        expect(plan.allowPlaceOrder, `${text} / preview ${pendingPreview !== null}`).toBe(plan.mode === "confirm");
-        if (plan.mode === "confirm") expect(pendingPreview).not.toBeNull();
+        for (const previewJustPresented of [false, true]) {
+          const plan = planTurn(
+            signals({ text, pendingPreview, cartEmpty: pendingPreview === null, previewJustPresented }),
+          );
+          expect(plan.allowPlaceOrder, `${text} / preview ${pendingPreview !== null}`).toBe(plan.mode === "confirm");
+          if (plan.mode === "confirm") expect(pendingPreview).not.toBeNull();
+        }
       }
     }
   });

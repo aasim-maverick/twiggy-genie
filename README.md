@@ -10,6 +10,10 @@ Twiggy is a food delivery app in 6 Indian cities. This repository contains three
 
 **Live:** https://twiggy-genie-ashy-beta.vercel.app (MCP endpoint: `https://twiggy-genie-ashy-beta.vercel.app/mcp`, API reference: `/api/docs`)
 
+**Try it in one tap:** open the live site and pick a guest (Asha, Kabir or Meera). No sign-up; you get a private account with that diet, allergy, city and budget, and land in the chat.
+
+> **About the AI model.** The live demo runs Genie on a **free-tier Gemini API key**. Free keys have a small per-minute quota and are served at low priority, so now and then a reply is slow, or Genie answers "catching its breath" and asks you to retry in a minute. Nothing is ever ordered when that happens, and the cart, the manual checkout and the whole MCP server keep working, because none of them use the model. **With a paid-tier key the quota is far above anything Genie uses, so these pauses do not occur**: set `GEMINI_API_KEY` to a billed key and `GENIE_MODELS="gemini-3.5-flash,gemini-3.5-flash-lite"`. See [Models and the free tier](#models-and-the-free-tier).
+
 > Work in progress. This README grows with each layer; eval results and the architecture document land as those pieces ship.
 
 ## Status
@@ -22,8 +26,8 @@ Twiggy is a food delivery app in 6 Indian cities. This repository contains three
 | MCP server at `/mcp` | done |
 | Deployment (Vercel + Neon) | done |
 | Genie agent (policy, confirmation gate, streaming chat API) | done |
-| Genie web app | next |
-| Evals | planned |
+| Genie web app (streaming chat, tool trace, live cart, tracking) | done |
+| Evals | next |
 
 ## Run it
 
@@ -33,8 +37,10 @@ Requires Node 22 and pnpm. No database to install: without a `DATABASE_URL`, the
 pnpm install
 pnpm check                       # lint, typecheck, tests
 PGLITE_DIR=memory pnpm db:seed   # load the dataset in memory and print the seed report
-pnpm dev
+pnpm dev                         # http://localhost:3000
 ```
+
+Genie needs a model key: put `GEMINI_API_KEY=...` in `.env` (see [`.env.example`](.env.example)). Everything else, including the MCP server and the web app's cart and checkout, works without one.
 
 ## Get a test token
 
@@ -140,6 +146,24 @@ Genie orders through the same MCP tools as any other assistant. What makes it tr
 | Second confirmation above ₹2,000 | gate + server | The reconfirmation code is supplied only if it existed before the turn began, so a human reply must come in between. |
 | Is this dish safe? Is the restaurant open? | the services | Same checks as every other client. |
 
+| Is this "yes" about the order? | `src/agent/policy.ts` | A bare "yes" confirms only when the bill is the last thing Genie showed. After a detour ("is it spicy?" "It is. Want something milder?" "yes") it is treated as the answer to that question. A yes that names the order ("place it") always counts. |
+
+### The web app
+
+`/genie` is the chat. It is a client of the public REST API and of `POST /api/chat`, nothing more.
+
+- **Streaming replies** with the reason for each turn on top: "Asked because nothing to search for yet", "Acted because the request was clear enough", "Confirmed because you said yes to the bill". The reason comes from the server's policy, not from the model.
+- **Behind the smoke**: every tool call as a row, with its arguments as readable chips ("under ₹300", "spice 3+", "no peanut"), its outcome, and the raw input and output one click away. Refusals are shown, with their code.
+- **Cards** for what matters: the options found (with Add buttons), a dish the guardrails blocked and the safe alternatives, the bill, the second-confirmation notice, the placed order.
+- **The bill** is a paper receipt with the confirmation id's last characters and a countdown. It is stamped Placed, Expired, Cart changed or Superseded as its fate becomes known. "Yes, place it" sends an ordinary message through the same gate as a typed yes.
+- **Your thali**, the live cart panel: it updates the moment a cart tool finishes, has its own steppers (no model call), a budget meter, and a manual checkout that walks the same preview, confirm and second-confirm steps by hand.
+- **Live order tracking**: five stages lighting up, a countdown, and Cancel until the rider picks up.
+- Conversations are stored on the server and listed in the sidebar. Works on a phone: the sidebar and the cart become drawers.
+- `/profile`: diet, allergens, budget, address; **access tokens for MCP clients** (shown once, with a ready-to-paste config); past orders.
+- `/signup`, `/login`, and the guest pass (`POST /api/auth/guest`).
+
+### From the terminal
+
 Talk to it from the terminal (needs `GEMINI_API_KEY`; uses a throwaway in-memory database):
 
 ```bash
@@ -153,7 +177,20 @@ Each turn prints the policy decision and why, every tool call with its result, t
 
 Over HTTP, `POST /api/chat` with `{ "id": "<conversation id>", "message": { "role": "user", "parts": [{ "type": "text", "text": "..." }] } }` streams the reply as server-sent events: text deltas, each tool call with its input and output, and metadata saying why Genie asked or acted. The server keeps the conversation; clients send only the new message.
 
-Models are tried in order (`GENIE_MODELS`, default Gemini Flash-Lite first). If one is rate-limited, overloaded or silent for 10 seconds, the same call is replayed on the next before anything has been streamed.
+### Models and the free tier
+
+Models are tried in order (`GENIE_MODELS`, default `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`, then `gemini-3.5-flash`). If one is rate-limited, overloaded or silent for 10 seconds, the same call is replayed on the next, before anything has been streamed. The models that answered are printed under every reply.
+
+What to expect on a **free-tier** key, measured on this project's key in December 2026:
+
+| | Free tier (measured) | Paid tier (per Google's published limits; not measured here) |
+|---|---|---|
+| `gemini-3.5-flash` quota | 5 requests a minute (one ordering turn needs 3 or 4) | far above what a demo uses |
+| Latency | usually 1 to 3 s a call, with occasional stalls past 10 s that trigger the fallback | steady |
+| "High demand" refusals | happen, sometimes on all three models at once | rare |
+| What the user sees when every model fails | "Genie is catching its breath. Nothing was ordered." and a Try again button | does not arise in normal use |
+
+The design choices that follow from this: Flash-Lite goes first (it fits the free quota), the fallback chain replaces retries, the web app's cart and checkout work without the model, and a failed turn never leaves an order half-placed, because placing is one atomic server call. With a billed key, put the stronger model first: `GENIE_MODELS="gemini-3.5-flash,gemini-3.5-flash-lite"`.
 
 ## Order something over the REST API
 
@@ -194,13 +231,13 @@ The app is one Next.js deployment plus a Postgres database. It is stateless (no 
 
 1. Create a Postgres database (Neon works well) and copy the **pooled** connection string.
 2. Import this repository in Vercel.
-3. Add the environment variable `DATABASE_URL` in the Vercel project settings.
+3. Add the environment variables `DATABASE_URL` and `GEMINI_API_KEY` in the Vercel project settings. A free-tier Gemini key works, with the limits described under [Models and the free tier](#models-and-the-free-tier); a paid key removes them.
 4. Turn off Vercel Authentication under Deployment Protection, so `/api/eval/token` and `/mcp` are publicly reachable.
 5. Deploy.
 
 `vercel.json` runs `pnpm db:deploy` before every build: it applies pending migrations and seeds the catalogue (both idempotent), so the database always matches the code. It also pins functions to the Singapore region to sit next to the database; change `regions` if yours is elsewhere.
 
-Environment variables are documented in [`.env.example`](.env.example). Only `DATABASE_URL` is required in production.
+Environment variables are documented in [`.env.example`](.env.example). `DATABASE_URL` is required in production; `GEMINI_API_KEY` is required for Genie (the API and the MCP server run without it).
 
 ## API reference
 
@@ -216,4 +253,5 @@ With the server running, open `/api/docs` for the interactive reference, or fetc
 - `src/agent`: Genie. The turn policy, the confirmation gate over the MCP tools, the prompt, the model fallback chain and the turn loop.
 - `src/mcp`: the MCP server. A tool catalogue whose handlers are single calls into the services, a per-user server factory, and the stateless `/mcp` endpoint.
 - `src/api`: the Commerce API on Hono, mounted under `/api`, with OpenAPI generated from the same Zod schemas that validate requests.
-- `tests`: Vitest suite running against real in-memory Postgres, 484 tests, including an official MCP client driving `/mcp` end to end and a scripted model that tries to order without consent.
+- `src/web` and `src/app`: the web app. Pages are static shells; everything live comes from the REST API in the browser. The logic that turns a streamed reply into trace rows and cards (`src/web/lib/trace.ts`) is pure and tested.
+- `tests`: Vitest suite running against real in-memory Postgres, 535 tests, including an official MCP client driving `/mcp` end to end a scripted model that tries to order without consent, and the rules that decide what the chat shows.

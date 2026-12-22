@@ -89,6 +89,22 @@ export function historyForModel(stored: StoredMessage[]): GenieMessage[] {
     .filter((m) => m.parts.length > 0);
 }
 
+/**
+ * Did this assistant message put the waiting preview in front of the user?
+ * True when it previewed exactly that order, or when it tried to place it and
+ * was told to ask the user a second time.
+ */
+export function presentedPreview(message: StoredMessage | undefined, previewId: string): boolean {
+  if (!message) return false;
+  return message.parts.filter(isToolPart).some((p) => {
+    const part = p as { type: string; toolName?: string; output?: ToolOutput };
+    const name = part.toolName ?? part.type.replace(/^tool-/, "");
+    if (name === "preview_order") return part.output?.ok === true && part.output.data?.confirmation_id === previewId;
+    if (name === "place_order") return part.output?.error?.code === "RECONFIRMATION_REQUIRED";
+    return false;
+  });
+}
+
 export interface PreparedTurn {
   plan: TurnPlan;
   instructions: string;
@@ -136,6 +152,7 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
     hasSpecifics: readRequest(catalogue, text).hasSpecifics,
     previousTurnWasQuestion: previousPlan?.mode === "clarify",
     previousTurnShowedSomething: Boolean(previous?.parts.some(isToolPart)),
+    previewJustPresented: pendingPreview !== null && presentedPreview(previous, pendingPreview.id),
   });
 
   /* ---- the tools, limited to what the decision allows ---- */
@@ -171,7 +188,8 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
       { user, cart, pendingPreview, latestOrder: recentOrders[0] ?? null, now: startedAt },
       plan,
     ),
-    uiMessages: [...historyForModel(stored), userMessage],
+    // A retried message (same id) is already in the stored history; it must not be shown to the model twice.
+    uiMessages: [...historyForModel(stored.filter((m) => m.id !== input.messageId)), userMessage],
     tools,
     activeTools,
     gate,
@@ -180,6 +198,23 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
     conversationId: conversation.id,
     close: connection.close,
   };
+}
+
+/**
+ * What the user is told when the model could not answer. The common cause on a
+ * free model key is the per-minute quota, so that case is named plainly: it is
+ * not the user's fault and it passes within a minute.
+ */
+export function describeFailure(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const status = (error as { statusCode?: number })?.statusCode;
+  if (status === 429 || /quota|rate.?limit|resource.?exhausted/i.test(message)) {
+    return "GENIE_BUSY: Genie's AI model has used up its free quota for this minute. Nothing was ordered and your cart is safe. Please try again in a minute.";
+  }
+  if ((status && status >= 500) || /overloaded|high demand|unavailable|timed out|timeout/i.test(message)) {
+    return "GENIE_BUSY: Genie's AI model is overloaded right now. Nothing was ordered and your cart is safe. Please try again in a moment.";
+  }
+  return "GENIE_ERROR: Genie hit a snag. Nothing was ordered. Please try again.";
 }
 
 const newMessageId = createIdGenerator({ prefix: "msg", size: 16 });
@@ -258,7 +293,7 @@ export async function streamTurn(
     },
     onError: (error) => {
       console.error("[genie] stream error:", error instanceof Error ? error.message : error);
-      return "Genie hit a snag. Nothing was ordered. Please try again.";
+      return describeFailure(error);
     },
     onEnd: async ({ responseMessage }) => {
       try {

@@ -268,6 +268,39 @@ export async function revokeApiToken(db: Db, userId: string, tokenId: string, no
 }
 
 /* -------------------------------------------------------------------------- */
+/* Guests (try Genie without an account)                                       */
+/* -------------------------------------------------------------------------- */
+
+export const GUEST_SESSION_TTL_MS = 7 * DAY_MS;
+
+/**
+ * Creates a throwaway user with a browser session, so someone can try Genie in
+ * one click. A guest is a real, isolated user (own cart, own orders) with no
+ * email and no password. It is flagged `is_eval`, so the same housekeeping that
+ * removes old eval users removes old guests. Unlike the eval endpoint this one
+ * is strict: a guest picks their profile from a form, so bad input is a bug.
+ */
+export async function createGuestUser(
+  db: Db,
+  input: ProfileInput,
+  now = new Date(),
+): Promise<{ user: UserRow; session: IssuedToken }> {
+  if (!input.diet) throw badRequest("VALIDATION_ERROR", "diet: choose a diet.");
+  if (!input.address?.city) throw badRequest("VALIDATION_ERROR", "address.city: choose a city.");
+  const profile = buildProfilePatch({ ...input, name: input.name?.trim() || "Guest" });
+  const [user] = (await db
+    .insert(users)
+    .values({ id: newId("usr"), isEval: true, ...profile, createdAt: now, updatedAt: now })
+    .returning()) as [UserRow];
+  const session = await issueToken(db, user.id, "session", {
+    name: "guest",
+    now,
+    expiresAt: new Date(now.getTime() + GUEST_SESSION_TTL_MS),
+  });
+  return { user, session };
+}
+
+/* -------------------------------------------------------------------------- */
 /* Eval users (the organisers' contract)                                       */
 /* -------------------------------------------------------------------------- */
 

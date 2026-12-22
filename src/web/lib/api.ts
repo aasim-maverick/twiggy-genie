@@ -1,0 +1,122 @@
+import type {
+  CartView,
+  ConversationSummary,
+  GenieMessage,
+  MetaOptions,
+  OrderView,
+  PreviewView,
+  PublicToken,
+  PublicUser,
+} from "./types";
+
+/**
+ * The browser's client for the Twiggy Commerce API.
+ *
+ * The web app has no private backend: every screen talks to the same public
+ * REST API that is documented at /api/docs, with the session cookie the login
+ * endpoint set. If the app can do it, so can anyone with the docs.
+ */
+
+export class ApiError extends Error {
+  constructor(
+    readonly code: string,
+    readonly status: number,
+    message: string,
+    readonly details: Record<string, unknown> = {},
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+interface ErrorBody {
+  error?: { code?: string; message?: string; details?: Record<string, unknown> };
+}
+
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError("NETWORK", 0, "Could not reach Twiggy. Check your connection and try again.");
+  }
+  if (res.status === 204) return undefined as T;
+  const data = (await res.json().catch(() => null)) as (T & ErrorBody) | null;
+  if (!res.ok) {
+    const e = data?.error;
+    throw new ApiError(
+      e?.code ?? "HTTP_ERROR",
+      res.status,
+      e?.message ?? `Request failed (${res.status}).`,
+      e?.details ?? {},
+    );
+  }
+  return data as T;
+}
+
+export interface ProfileInput {
+  name?: string;
+  diet?: string;
+  allergens?: string[];
+  default_budget?: number | null;
+  address?: { line?: string | null; area?: string | null; city?: string | null } | null;
+}
+
+export interface CartChange {
+  message: string;
+  cart: CartView;
+}
+
+export const api = {
+  /* identity */
+  me: () => request<{ user: PublicUser }>("GET", "/api/me").then((r) => r.user),
+  signup: (input: ProfileInput & { email: string; password: string }) =>
+    request<{ user: PublicUser }>("POST", "/api/auth/signup", input).then((r) => r.user),
+  login: (email: string, password: string) =>
+    request<{ user: PublicUser }>("POST", "/api/auth/login", { email, password }).then((r) => r.user),
+  guest: (input: ProfileInput) => request<{ user: PublicUser }>("POST", "/api/auth/guest", input).then((r) => r.user),
+  logout: () => request<void>("POST", "/api/auth/logout"),
+  updateProfile: (input: ProfileInput) => request<{ user: PublicUser }>("PATCH", "/api/me", input).then((r) => r.user),
+  options: () => request<MetaOptions>("GET", "/api/meta/options"),
+
+  /* access tokens for MCP clients */
+  tokens: () => request<{ tokens: PublicToken[] }>("GET", "/api/me/tokens").then((r) => r.tokens),
+  createToken: (name: string) =>
+    request<{ token: string; details: PublicToken }>("POST", "/api/me/tokens", name ? { name } : {}),
+  revokeToken: (id: string) => request<void>("DELETE", `/api/me/tokens/${encodeURIComponent(id)}`),
+
+  /* cart */
+  cart: () => request<CartView>("GET", "/api/cart"),
+  addToCart: (dishId: string, quantity = 1, replaceCart = false) =>
+    request<CartChange>("POST", "/api/cart/items", { dish_id: dishId, quantity, replace_cart: replaceCart }),
+  setQuantity: (dishId: string, quantity: number) =>
+    request<CartChange>("PATCH", `/api/cart/items/${encodeURIComponent(dishId)}`, { quantity }),
+  clearCart: () => request<CartChange>("DELETE", "/api/cart"),
+
+  /* orders */
+  preview: () => request<PreviewView>("POST", "/api/orders/preview", {}),
+  placeOrder: (confirmationId: string, reconfirmationCode?: string | null) =>
+    request<OrderView>("POST", "/api/orders", {
+      confirmation_id: confirmationId,
+      reconfirmation_code: reconfirmationCode ?? null,
+    }),
+  orders: (limit = 10) => request<{ orders: OrderView[] }>("GET", `/api/orders?limit=${limit}`).then((r) => r.orders),
+  order: (id: string) => request<OrderView>("GET", `/api/orders/${encodeURIComponent(id)}`),
+  cancelOrder: (id: string) => request<OrderView>("POST", `/api/orders/${encodeURIComponent(id)}/cancel`, {}),
+
+  /* conversations with Genie */
+  chats: () => request<{ chats: ConversationSummary[] }>("GET", "/api/chats").then((r) => r.chats),
+  chat: (id: string) =>
+    request<ConversationSummary & { messages: GenieMessage[] }>("GET", `/api/chats/${encodeURIComponent(id)}`),
+  deleteChat: (id: string) => request<void>("DELETE", `/api/chats/${encodeURIComponent(id)}`),
+};
+
+/** A message a person can read, whatever was thrown. */
+export const messageOf = (err: unknown): string =>
+  err instanceof ApiError || err instanceof Error ? err.message : "Something went wrong.";

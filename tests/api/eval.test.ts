@@ -195,6 +195,7 @@ describe("meta", () => {
     const doc = await (await api.call("GET", "/api/openapi.json")).json();
     expect(doc.openapi).toBe("3.1.0");
     expect(Object.keys(doc.paths).sort()).toEqual([
+      "/api/auth/guest",
       "/api/auth/login",
       "/api/auth/logout",
       "/api/auth/signup",

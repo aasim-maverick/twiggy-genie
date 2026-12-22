@@ -25,6 +25,7 @@ export type PlanCode =
   | "CONFIRMED" // clean yes to a waiting preview
   | "CONFIRMED_AGAIN" // second yes to an order that needed two
   | "DECLINED" // clean no to a waiting preview
+  | "YES_TO_SOMETHING_ELSE" // a bare yes, but the preview is not what Genie last showed
   | "NOTHING_TO_REFER_TO" // "make it two" with an empty cart and no context
   | "NO_SPECIFICS" // "something nice": nothing to search for
   | "QUESTION_ALREADY_ASKED" // would have asked, but one question is the budget
@@ -51,6 +52,11 @@ export interface TurnSignals {
   previousTurnWasQuestion: boolean;
   /** The previous assistant turn showed something (options, a cart, an order) that "it" or "that one" could mean. */
   previousTurnShowedSomething: boolean;
+  /**
+   * The previous assistant turn presented the waiting preview (or asked for the
+   * second confirmation of it). Only then does a bare "yes" mean "place it".
+   */
+  previewJustPresented: boolean;
 }
 
 export interface TurnPlan {
@@ -244,6 +250,18 @@ export function isAffirmative(text: string): boolean {
   return w.every((x) => YES.has(x) || FILLER.has(x));
 }
 
+/** Words that name the order itself. "Yes" can answer any question; "place it" can only mean one thing. */
+const NAMES_THE_ORDER = /\b(?:place|order|confirm|confirmed|book|checkout|check out|buy|pay|proceed)\b/;
+
+/**
+ * A yes that says what it is a yes to: "place it", "confirm the order",
+ * "order kar do". Unlike a bare "yes" or "ok", it cannot be an answer to some
+ * other question Genie happened to ask last.
+ */
+export function isExplicitOrderConfirmation(text: string): boolean {
+  return isAffirmative(text) && NAMES_THE_ORDER.test(words(text).join(" "));
+}
+
 const NO_FILLER = new Set([...FILLER, "not", "leave", "forget", "rehne", "thanks", "now", "want", "need"]);
 
 /** A clean no to a waiting preview: "no", "nahi", "cancel it", "no thanks". Not "no peanuts". */
@@ -277,7 +295,7 @@ const ASKS_FOR_A_PICK =
   /\b(?:recommend|recommendation|suggest|suggestion|surprise me|you pick|you choose|your pick|your choice|what'?s good|whats good|what is good|what can i (?:eat|have|order|get)|what do you have|what are my options|options|show me|menu|popular|best|top rated|trending|kya achha|kya accha|kya hai|kya milega)\b/;
 /** Not about choosing food at all. */
 const OTHER_BUSINESS =
-  /\b(?:track|status|where(?:'s| is)?|kahan|kab|cancel|refund|cart|basket|total|bill|profile|address|budget|allerg|diet|help|hi|hello|hey|namaste|thanks|thank you|who are you|what can you)\b/;
+  /\b(?:track|status|where(?:'s| is)?|kahan|kab|cancel|refund|cart|basket|total|bill|preview|checkout|check out|pay|payment|profile|address|budget|allerg|diet|help|hi|hello|hey|namaste|thanks|thank you|who are you|what can you)\b/;
 
 export function isVagueFoodRequest(text: string, hasSpecifics: boolean): boolean {
   if (hasSpecifics) return false;
@@ -298,19 +316,35 @@ const rupees = (n: number) => `Rs ${n.toLocaleString("en-IN")}`;
 export function planTurn(s: TurnSignals): TurnPlan {
   const preview = s.pendingPreview;
 
-  /* 1. A preview is waiting and the user gave a clean yes: the only way place_order is ever unlocked. */
+  /* 1. A preview is waiting and the user gave a clean yes: the only way place_order is ever unlocked.
+        A bare "yes" counts only when the preview is the last thing Genie showed; otherwise it could be the
+        answer to a different question ("want me to swap the paneer?"), and placing the old order would be wrong.
+        A yes that names the order ("place it", "confirm the order") counts either way. */
   if (preview && isAffirmative(s.text)) {
+    if (!s.previewJustPresented && !isExplicitOrderConfirmation(s.text)) {
+      return {
+        mode: "act",
+        code: "YES_TO_SOMETHING_ELSE",
+        reason:
+          "The user said yes, but the order preview is not what Genie last showed them, so the yes is treated as an answer to the latest question, not as permission to place the order.",
+        allowPlaceOrder: false,
+        directive:
+          "The user said yes. An order preview exists, but it is NOT the last thing you showed them, so this yes does not confirm the order. " +
+          "Work out what the yes answers from your previous message and do that. If they do mean the order, call preview_order again, " +
+          "present it and ask them to confirm; their next yes will place it.",
+      };
+    }
     const second = preview.reconfirmationCode !== null;
     return {
       mode: "confirm",
       code: second ? "CONFIRMED_AGAIN" : "CONFIRMED",
       reason: second
         ? `The user confirmed a second time for the ${rupees(preview.total)} order, so place_order is unlocked with the reconfirmation code.`
-        : "The user said yes to the order preview shown in the previous turn, so place_order is unlocked for that preview.",
+        : "The user said yes to the order preview they were shown, so place_order is unlocked for that preview.",
       allowPlaceOrder: true,
       directive:
         "The user has just confirmed the order that was previewed. Call place_order now (its arguments are filled in for you). " +
-        "Then tell them it is placed, with the order id and the delivery estimate. " +
+        "Then tell them, in one or two lines, that it is placed and when it should arrive. " +
         "If place_order answers RECONFIRMATION_REQUIRED, nothing was placed: tell the user the total and why a second confirmation is needed, and ask them to confirm once more. Do not call place_order again in this turn.",
     };
   }
