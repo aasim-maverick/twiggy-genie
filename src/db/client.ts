@@ -37,12 +37,29 @@ export async function createDb(options: CreateDbOptions = {}): Promise<DbHandle>
   if (url) {
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
-    const pool = new Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? 5) });
+    const pool = new Pool({
+      connectionString: strictSsl(url),
+      // Small on purpose: on serverless every warm instance has its own pool, and
+      // they all share the database's connection limit (through Neon's pooler).
+      max: Number(process.env.PG_POOL_MAX ?? 5),
+      idleTimeoutMillis: 20_000,
+      connectionTimeoutMillis: 15_000, // generous: a scaled-to-zero database needs a moment to wake
+    });
+    // An idle connection dropped by the server must not crash the process.
+    pool.on("error", (err) => console.error("[db] idle connection error:", err.message));
     return {
       db: drizzle(pool, { schema }) as unknown as Db,
       driver: "postgres",
       close: () => pool.end(),
     };
+  }
+
+  if (process.env.VERCEL) {
+    // The embedded database writes to disk and serverless filesystems are read-only
+    // and short-lived. Failing loudly here beats an obscure error on the first query.
+    throw new Error(
+      "DATABASE_URL is not set. Add the Postgres connection string to the deployment's environment variables.",
+    );
   }
 
   const { PGlite } = await import("@electric-sql/pglite");
@@ -64,3 +81,13 @@ export async function createDb(options: CreateDbOptions = {}): Promise<DbHandle>
 /** The handle a transaction callback receives. Queries work on it exactly as on `Db`. */
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type DbOrTx = Db | Tx;
+
+/**
+ * Hosted Postgres providers hand out URLs with `sslmode=require`. The driver
+ * already treats that as full certificate verification, but warns that a
+ * future major version will weaken it. Asking for `verify-full` explicitly
+ * keeps today's strict behaviour for good and silences the warning.
+ */
+export function strictSsl(url: string): string {
+  return url.replace(/([?&]sslmode=)(require|prefer|verify-ca)\b/, "$1verify-full");
+}

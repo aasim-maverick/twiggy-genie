@@ -1,5 +1,6 @@
 import { count, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { strictSsl } from "@/db/client";
 import { loadCatalogue, loadIntents } from "@/db/dataset";
 import { dishes, restaurants } from "@/db/schema";
 import { seedCatalogue } from "@/db/seed";
@@ -36,6 +37,27 @@ describe("dataset", () => {
         allergens: d.allergens,
       });
       expect(inferred.slice().sort()).toEqual(d.allergens.slice().sort());
+    }
+  });
+});
+
+describe("strictSsl", () => {
+  it("upgrades the sslmode hosted providers hand out to explicit full verification", () => {
+    expect(strictSsl("postgresql://u:p@host/db?sslmode=require&channel_binding=require")).toBe(
+      "postgresql://u:p@host/db?sslmode=verify-full&channel_binding=require",
+    );
+    expect(strictSsl("postgresql://u:p@host/db?x=1&sslmode=prefer")).toBe(
+      "postgresql://u:p@host/db?x=1&sslmode=verify-full",
+    );
+  });
+
+  it("leaves other URLs alone", () => {
+    for (const url of [
+      "postgresql://u:p@localhost/db",
+      "postgresql://u:p@host/db?sslmode=verify-full",
+      "postgresql://u:p@host/db?sslmode=disable",
+    ]) {
+      expect(strictSsl(url)).toBe(url);
     }
   });
 });

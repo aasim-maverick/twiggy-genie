@@ -1,8 +1,9 @@
 import { count, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { users } from "@/db/schema";
+import { authTokens, carts, orderPreviews, orders, users } from "@/db/schema";
 import { CITY_CENTRES } from "@/domain";
-import { createTestApi, type TestApi } from "../helpers/api";
+import { purgeStaleEvalUsers } from "@/services/auth";
+import { createTestApi, evalSession, validSignup, type TestApi } from "../helpers/api";
 
 let api: TestApi;
 beforeAll(async () => {
@@ -140,6 +141,38 @@ describe("POST /api/eval/token is forgiving about form, strict about safety", ()
   it("eval tokens cannot manage access tokens", async () => {
     const { token } = await (await mint({ diet: "veg", allergens: [], city: "Pune" })).json();
     expect((await api.call("POST", "/api/me/tokens", { bearer: token, json: {} })).status).toBe(401);
+  });
+});
+
+describe("eval users do not pile up forever", () => {
+  it("purges eval users whose token has expired, with everything they own, and nobody else", async () => {
+    const start = api.clock.now;
+    const old = await evalSession(api, { city: "Bengaluru" });
+    await old.post("/api/cart/items", { dish_id: "D0001" });
+    const preview = await (await old.post("/api/orders/preview")).json();
+    await old.post("/api/orders", { confirmation_id: preview.confirmation_id });
+    await old.post("/api/cart/items", { dish_id: "D0002" });
+    const oldId = (await (await old.get("/api/me")).json()).user.id;
+
+    const signup = await api.call("POST", "/api/auth/signup", { json: validSignup({ email: "keeper@example.com" }) });
+    const realId = (await signup.json()).user.id;
+
+    api.clock.now = new Date(start.getTime() + 31 * 24 * 3600 * 1000);
+    const recent = await evalSession(api, { city: "Pune" });
+    const recentId = (await (await recent.get("/api/me")).json()).user.id;
+
+    const removed = await purgeStaleEvalUsers(api.t.db, api.clock.now);
+    expect(removed).toBeGreaterThanOrEqual(1);
+
+    const left = (await api.t.db.select({ id: users.id }).from(users)).map((u) => u.id);
+    expect(left).not.toContain(oldId);
+    expect(left).toContain(realId); // a real account is never purged, however old
+    expect(left).toContain(recentId);
+    for (const table of [orders, carts, orderPreviews, authTokens]) {
+      const rows = await api.t.db.select().from(table).where(eq(table.userId, oldId));
+      expect(rows).toHaveLength(0);
+    }
+    api.clock.now = start;
   });
 });
 

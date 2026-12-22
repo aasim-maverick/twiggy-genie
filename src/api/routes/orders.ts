@@ -103,7 +103,8 @@ const cancel = createRoute({
   path: "/orders/{id}/cancel",
   tags: ["Orders"],
   summary: "Cancel an order",
-  description: "Possible until the rider picks the order up (PLACED, ACCEPTED or PREPARING).",
+  description:
+    'Possible until the rider picks the order up (PLACED, ACCEPTED or PREPARING). Use "latest" as the id for the most recent order.',
   security: auth,
   request: {
     params: orderParam,
@@ -147,5 +148,9 @@ orderRoutes.openapi(cancel, async (c) => {
   // The body is optional here, so read it leniently instead of through the validator.
   const body = (await c.req.json().catch(() => ({}))) as { reason?: unknown };
   const reason = typeof body?.reason === "string" ? body.reason : null;
-  return c.json(await cancelOrder(c.get("db"), c.get("auth").user, c.req.valid("param").id, reason, c.get("now")), 200);
+  const id = c.req.valid("param").id;
+  return c.json(
+    await cancelOrder(c.get("db"), c.get("auth").user, id === "latest" ? null : id, reason, c.get("now")),
+    200,
+  );
 });

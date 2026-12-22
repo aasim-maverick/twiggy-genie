@@ -18,13 +18,13 @@ Twiggy is a food delivery app in 6 Indian cities. This repository contains three
 | Auth and profile, test-token endpoint | done |
 | Commerce API (search, menus, carts, orders, simulator) | done |
 | MCP server at `/mcp` | done |
-| Deployment | next |
-| Genie agent and web app | planned |
+| Deployment (Vercel + Neon) | done |
+| Genie agent and web app | next |
 | Evals | planned |
 
 ## Run it
 
-Requires Node 20.9 or newer and pnpm. No database to install: without a `DATABASE_URL`, the app runs on embedded Postgres (PGlite).
+Requires Node 22 and pnpm. No database to install: without a `DATABASE_URL`, the app runs on embedded Postgres (PGlite).
 
 ```bash
 pnpm install
@@ -147,6 +147,20 @@ These rules are enforced by the server, whatever the agent on the other end beli
 
 Delivery ETA is prep time plus distance-based travel (straight-line distance × 1.3, at 24 km/h). A cart's prep time is its slowest dish.
 
+## Deploy
+
+The app is one Next.js deployment plus a Postgres database. It is stateless (no background workers, no in-memory sessions), so it runs on serverless as it is.
+
+1. Create a Postgres database (Neon works well) and copy the **pooled** connection string.
+2. Import this repository in Vercel.
+3. Add the environment variable `DATABASE_URL` in the Vercel project settings.
+4. Turn off Vercel Authentication under Deployment Protection, so `/api/eval/token` and `/mcp` are publicly reachable.
+5. Deploy.
+
+`vercel.json` runs `pnpm db:deploy` before every build: it applies pending migrations and seeds the catalogue (both idempotent), so the database always matches the code. It also pins functions to the Singapore region to sit next to the database; change `regions` if yours is elsewhere.
+
+Environment variables are documented in [`.env.example`](.env.example). Only `DATABASE_URL` is required in production.
+
 ## API reference
 
 With the server running, open `/api/docs` for the interactive reference, or fetch `/api/openapi.json`.
@@ -160,4 +174,4 @@ With the server running, open `/api/docs` for the interactive reference, or fetc
 - `src/contracts`: Zod schemas of every response, shared by the REST docs and the MCP tools, and checked against the code at compile time.
 - `src/mcp`: the MCP server. A tool catalogue whose handlers are single calls into the services, a per-user server factory, and the stateless `/mcp` endpoint.
 - `src/api`: the Commerce API on Hono, mounted under `/api`, with OpenAPI generated from the same Zod schemas that validate requests.
-- `tests`: Vitest suite running against real in-memory Postgres, 349 tests, including an official MCP client driving `/mcp` end to end.
+- `tests`: Vitest suite running against real in-memory Postgres, 353 tests, including an official MCP client driving `/mcp` end to end.

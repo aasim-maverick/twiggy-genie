@@ -13,9 +13,10 @@
     "test:watch": "vitest",
     "format": "prettier --write .",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx scripts/migrate.ts",
-    "db:seed": "tsx scripts/seed.ts",
-    "check": "pnpm lint && pnpm typecheck && pnpm test"
+    "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
+    "db:seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "db:deploy": "tsx --env-file-if-exists=.env scripts/deploy-db.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
@@ -23,7 +24,7 @@
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@scalar/hono-api-reference": "^0.12.34",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.27",
+    "hono": "^5.0.5",
     "next": "16.5.3",
     "pg": "^8.23.1",
     "react": "19.3.1",
@@ -31,8 +32,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@tailwindcss/turbopack": "4.3.5",
+    "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -40,13 +41,13 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "prettier": "^3.10.3",
-    "tailwindcss": "4.3.3",
+    "tailwindcss": "4.3.5",
     "tsx": "^4.23.16",
-    "typescript": "^5",
-    "vitest": "^4.1.12"
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
   },
   "packageManager": "pnpm@10.33.0",
   "engines": {
-    "node": ">=20.9.0"
+    "node": "22.x"
   }
 }

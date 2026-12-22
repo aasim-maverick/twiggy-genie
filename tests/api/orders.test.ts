@@ -426,6 +426,15 @@ describe("cancel_order", () => {
     at(0);
   });
 
+  it('cancels the most recent order with "latest"', async () => {
+    const user = await evalSession(api);
+    const preview = await previewed(user);
+    const { order_id } = await (await user.post("/api/orders", { confirmation_id: preview.confirmation_id })).json();
+    const res = await user.post("/api/orders/latest/cancel");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ order_id, status: "CANCELLED" });
+  });
+
   it("is idempotent", async () => {
     const user = await evalSession(api);
     const preview = await previewed(user);

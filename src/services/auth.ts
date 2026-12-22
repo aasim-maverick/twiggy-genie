@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, or } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { authTokens, users, type AuthTokenRow, type TokenKind, type UserRow } from "@/db/schema";
 import { badRequest, conflict, notFound, unauthorized } from "./errors";
@@ -322,10 +322,28 @@ export async function createEvalUser(
     .values({ id: newId("usr"), isEval: true, ...patch, createdAt: now, updatedAt: now })
     .returning();
 
+  // Housekeeping without a scheduler: roughly one request in fifty sweeps out stale eval users.
+  if (Math.random() < 0.02) await purgeStaleEvalUsers(db, now).catch(() => undefined);
+
   const issued = await issueToken(db, user!.id, "eval", {
     name: "eval",
     now,
     expiresAt: new Date(now.getTime() + EVAL_TOKEN_TTL_MS),
   });
   return { user: user!, token: issued.token };
+}
+
+/**
+ * Deletes eval users whose token has expired (they were created more than
+ * EVAL_TOKEN_TTL_MS ago). Every test run mints fresh users, so without this
+ * the table would grow forever. Their tokens, carts, previews and orders go
+ * with them through ON DELETE CASCADE. Real accounts are never touched.
+ */
+export async function purgeStaleEvalUsers(db: Db, now = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - EVAL_TOKEN_TTL_MS);
+  const gone = await db
+    .delete(users)
+    .where(and(eq(users.isEval, true), lt(users.createdAt, cutoff)))
+    .returning({ id: users.id });
+  return gone.length;
 }
