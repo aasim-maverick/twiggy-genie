@@ -183,6 +183,17 @@ export class TwiggyClient {
     return { restaurant_id: cart.restaurant?.id ?? null, total: cart.total, items: lineItems(cart.items) };
   }
 
+  /** Saved taste preferences, as "kind: text". Empty on a server that predates preference memory. */
+  async notes(): Promise<string[]> {
+    try {
+      const prefs = await this.json<{ notes?: Array<{ kind: string; text: string }> }>("GET", "/api/me/preferences");
+      return (prefs.notes ?? []).map((n) => `${n.kind}: ${n.text}`);
+    } catch (err) {
+      if (err instanceof InfraError && err.kind === "http") return [];
+      throw err;
+    }
+  }
+
   /** Newest first. */
   async orders(): Promise<OrderSnapshot[]> {
     const { orders } = await this.json<{

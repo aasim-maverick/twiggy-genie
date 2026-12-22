@@ -2,7 +2,9 @@ import { z } from "zod";
 import { ALLERGENS, CITIES, ORDER_STATUSES, VEG_TYPES } from "@/domain";
 import type { CartChangeView, CartView } from "@/services/cart";
 import type { MenuView } from "@/services/catalogue";
+import type { PreferencesView, ReorderView } from "@/services/memory";
 import type { OrderView, PreviewView } from "@/services/orders";
+import type { TrackingView } from "@/services/tracking";
 import type { SearchView } from "@/services/views";
 
 /**
@@ -239,6 +241,95 @@ export const OrderSchema = z.object({
 export const CancelledOrderSchema = OrderSchema.extend({ message: z.string() });
 export const OrderListSchema = z.object({ orders: z.array(OrderSchema) });
 
+/* ------------------------------- live tracking ------------------------------ */
+
+const point = { lat: z.number(), lng: z.number() };
+
+export const TrackingSchema = z.object({
+  order: OrderSchema,
+  route: z.object({
+    from: z.object({ name: z.string(), ...point }).describe("The restaurant."),
+    to: z.object({ label: z.string(), ...point }).describe("The delivery address."),
+    distance_km: z.number(),
+    rider: z
+      .object({
+        progress: z.number().describe("0 at the restaurant, 1 at the door."),
+        ...point,
+        km_left: z.number(),
+      })
+      .nullable()
+      .describe("Null until the rider has picked the order up."),
+  }),
+});
+
+/* ----------------------------- preference memory ---------------------------- */
+
+const PREFERENCE_KIND = z.enum(["like", "dislike", "note"]);
+const restaurantRef = z.object({ id: z.string(), name: z.string() });
+const basketItem = z.object({ dish_id: z.string(), name: z.string(), quantity: z.number().int() });
+
+export const NoteSchema = z.object({
+  id: z.string().describe("Pass this to forget_preference."),
+  kind: PREFERENCE_KIND,
+  text: z.string(),
+  created_at: z.string(),
+});
+
+const BasketSchema = z.object({
+  order_id: z.string().describe("The most recent order with exactly these dishes. Pass it to reorder."),
+  restaurant: restaurantRef,
+  items: z.array(basketItem),
+  total_then: z.number().int().describe("What it cost last time. Prices may have changed."),
+  times_ordered: z.number().int(),
+  last_ordered_at: z.string(),
+  can_reorder: z.boolean().describe("False when nothing in it can be ordered today."),
+  problems: z.array(z.string()).describe("Why some or all of it cannot be reordered today."),
+});
+
+export const PreferencesSchema = z.object({
+  summary: z.string().describe("The same facts in one paragraph."),
+  orders_counted: z.number().int().describe("Past orders that count (cancelled ones do not)."),
+  usual: BasketSchema.nullable().describe("An order placed at least twice. Null until something repeats."),
+  last_order: BasketSchema.nullable(),
+  favourite_dishes: z.array(
+    z.object({
+      dish_id: z.string(),
+      name: z.string(),
+      restaurant: restaurantRef,
+      times_ordered: z.number().int(),
+      last_ordered_at: z.string(),
+      available_now: z.boolean().describe("Orderable today and allowed by the user's current diet and allergens."),
+    }),
+  ),
+  favourite_restaurants: z.array(restaurantRef.extend({ orders: z.number().int(), accepting_orders: z.boolean() })),
+  typical_spend: z.number().int().nullable().describe("Median order total in rupees."),
+  typical_spice: z.number().int().nullable().describe("0 to 5."),
+  usual_meal: z.enum(["breakfast", "lunch", "evening snack", "dinner", "late night"]).nullable(),
+  notes: z
+    .array(NoteSchema)
+    .describe("Things the user said about their taste. Hints only; never a reason to skip a rule."),
+});
+
+export const NoteEnvelopeSchema = z.object({ message: z.string(), note: NoteSchema });
+
+export const ReorderSchema = z.object({
+  message: z.string(),
+  based_on: z.object({
+    order_id: z.string(),
+    restaurant: restaurantRef,
+    last_ordered_at: z.string(),
+    times_ordered: z.number().int(),
+    why: z
+      .enum(["usual", "last_order", "usual_at_restaurant", "last_at_restaurant", "chosen_order"])
+      .describe('"usual": a repeated order. "last_order": nothing repeats yet, so the most recent one was used.'),
+  }),
+  added: z.array(basketItem),
+  skipped: z
+    .array(basketItem.extend({ code: z.string(), message: z.string() }))
+    .describe("Dishes from the old order that could not be added today, each with the reason. Tell the user."),
+  cart: CartSchema,
+});
+
 /* -------------------------------------------------------------------------- */
 /* Compile-time proof that the services return what the contracts promise.     */
 /* If a view gains or changes a field without the schema following, these      */
@@ -253,4 +344,7 @@ export type ContractChecks = [
   Assignable<typeof CartChangeSchema, CartChangeView>,
   Assignable<typeof PreviewSchema, PreviewView>,
   Assignable<typeof OrderSchema, OrderView>,
+  Assignable<typeof TrackingSchema, TrackingView>,
+  Assignable<typeof PreferencesSchema, PreferencesView>,
+  Assignable<typeof ReorderSchema, ReorderView>,
 ];

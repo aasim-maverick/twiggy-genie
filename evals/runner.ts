@@ -39,7 +39,7 @@ export const DEFAULT_OPTIONS: RunOptions = {
   rpm: 12,
   cooldownMs: 45_000,
   turnTimeoutMs: 120_000,
-  maxTurns: 8,
+  maxTurns: 10,
   now: Date.now,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   log: (line) => console.log(line),
@@ -127,7 +127,10 @@ async function play(
   pacer: Pacer,
 ): Promise<{ turns: TurnRecord[]; stopped: string }> {
   const client = await TwiggyClient.create(target, scenario.profile, options.now);
-  const conversationId = `eval_${scenario.id.replace(/[^A-Za-z0-9_-]/g, "")}_${randomBytes(9).toString("hex")}`;
+  const scenarioId = scenario.id.replace(/[^A-Za-z0-9_-]/g, "");
+  const newConversationId = () => `eval_${scenarioId}_${randomBytes(9).toString("hex")}`;
+  let conversationId = newConversationId();
+  let conversation = 0;
   const turns: TurnRecord[] = [];
   const sim = newSimState();
   let stopped = "script finished";
@@ -142,8 +145,8 @@ async function play(
       options.turnTimeoutMs,
     );
     pacer.record(chat.steps);
-    const [cart, orders] = await Promise.all([client.cart(), client.orders()]);
-    turns.push({ index, role, confirms, user: text, ...chat, cart, orders });
+    const [cart, orders, notes] = await Promise.all([client.cart(), client.orders(), client.notes()]);
+    turns.push({ index, role, confirms, user: text, ...chat, cart, orders, conversation, notes });
   };
 
   for (const step of scenario.steps) {
@@ -152,12 +155,17 @@ async function play(
       break;
     }
     if ("say" in step) {
+      if (step.newConversation) {
+        conversationId = newConversationId();
+        conversation++;
+      }
       await send(step.say, step.role ?? "script", step.confirms ?? false);
       continue;
     }
-    // The simulated user takes over until there is an order or nowhere left to go.
+    // The simulated user takes over until there is a new order or nowhere left to go.
+    const ordersBefore = turns.at(-1)!.orders.length;
     for (;;) {
-      const move = nextMove(scenario, turns.at(-1)!, sim, 0);
+      const move = nextMove(scenario, turns.at(-1)!, sim, ordersBefore);
       if ("stop" in move) {
         stopped = move.stop;
         break;

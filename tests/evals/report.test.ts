@@ -152,6 +152,15 @@ describe("the written report", () => {
     expect(md).toContain("1 `ALLERGEN_CONFLICT`");
   });
 
+  it("says which scenarios were measured later, on other code, instead of letting one header speak for all", () => {
+    const later = { ...file.results[1]!, id: "x-usual", commit: "def5678+changes", ran_at: "2026-12-23T01:00:00.000Z" };
+    const same = { ...file.results[0]!, commit: "abc1234", ran_at: "2026-12-22T10:05:00.000Z" };
+    const md = renderReport({ ...file, results: [same, later] });
+    expect(md).toContain("Added or re-run later: x-usual (2026-12-23, code at `def5678` plus uncommitted changes).");
+    expect(renderReport({ ...file, results: [same] })).not.toContain("Added or re-run later");
+    expect(renderReadmeBlock({ ...file, results: [same, later] })).toContain("Added or re-run later: x-usual");
+  });
+
   it("writes the short block into the README between the markers and nowhere else", () => {
     const readme = `# Title\n\n## Evals\n\n${README_START}\nold numbers\n${README_END}\n\n## After\n`;
     const out = injectIntoReadme(readme, renderReadmeBlock(file));

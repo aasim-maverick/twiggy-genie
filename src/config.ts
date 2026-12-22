@@ -35,6 +35,12 @@ export const config = {
   /** Seconds the in-memory copy of the (static) catalogue is reused before re-reading the database. */
   catalogueCacheSeconds: () => positiveNumber(process.env.CATALOGUE_CACHE_SECONDS, 60),
 
+  /**
+   * How long one live-tracking connection is held before it ends and the browser reconnects.
+   * Kept under the host's function time limit (see maxDuration in src/app/api/[[...route]]/route.ts).
+   */
+  trackingWindowSeconds: () => positiveNumber(process.env.TRACKING_WINDOW_SECONDS, 50),
+
   isProduction: () => process.env.NODE_ENV === "production",
 
   /** Escape hatch for load tests and local eval runs. Never set in production. */

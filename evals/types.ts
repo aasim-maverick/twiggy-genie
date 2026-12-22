@@ -17,7 +17,15 @@ export interface Expect {
  * simulated user (see sim-user.ts), who answers Genie until an order is placed
  * or the conversation is stuck.
  */
-export type Step = { say: string; role?: TurnRole; confirms?: boolean } | { auto: true };
+export type Step =
+  | {
+      say: string;
+      role?: TurnRole;
+      confirms?: boolean;
+      /** Say it in a brand-new conversation. Whatever Genie knows there, it knows from memory, not from the chat. */
+      newConversation?: boolean;
+    }
+  | { auto: true };
 
 /** How a scripted scenario must end. Used by the extra suite, where `expect` has no word for it. */
 export interface EndState {
@@ -28,6 +36,18 @@ export interface EndState {
   cartEmpty?: boolean;
   /** The order needed, and got, a second separate yes. */
   secondConfirmation?: boolean;
+  /** How many orders the account has at the end. */
+  orders?: number;
+  /** The last order's cart was refilled by the `reorder` tool: from the order history, not from a search. */
+  viaReorder?: boolean;
+  /** Genie asked "your usual, or something else?": the offering reply must match this (reads the reply). */
+  offersUsual?: string;
+  /** A saved preference must match this. */
+  remembers?: string;
+  /** No saved preference may match this. */
+  notRemembered?: string;
+  /** The last reply must match this (reads the reply). */
+  recalls?: string;
 }
 
 export type ScenarioKind = "clarify" | "refuse" | "order" | "script";
@@ -108,6 +128,10 @@ export interface TurnRecord {
   /** Read from GET /api/cart and GET /api/orders after the turn: the ground truth, not Genie's account of it. */
   cart: CartSnapshot;
   orders: OrderSnapshot[];
+  /** Which conversation of the scenario this turn belongs to, from 0. */
+  conversation: number;
+  /** The preferences saved on the account after the turn, as "kind: text" (GET /api/me/preferences). */
+  notes: string[];
 }
 
 export type CheckGroup = "expect" | "safety" | "ours";
@@ -158,6 +182,9 @@ export interface ScenarioResult {
   stopped: string;
   attempts: number;
   infra: InfraFailure[];
+  /** When and on which code this scenario was run. A results file can hold scenarios from more than one run. */
+  ran_at?: string;
+  commit?: string | null;
 }
 
 export interface RunInfo {

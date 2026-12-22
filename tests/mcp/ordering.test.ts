@@ -493,3 +493,70 @@ describe("multi-turn edits with the helper tools", () => {
     expect((await callTool<Order>(a, "track_order")).data.status).not.toBe("CANCELLED");
   });
 });
+
+describe("preference memory over MCP: the usual, from any assistant", () => {
+  type Prefs = {
+    summary: string;
+    orders_counted: number;
+    usual: { order_id: string; items: Array<{ dish_id: string; quantity: number }>; times_ordered: number } | null;
+    notes: Array<{ id: string; kind: string; text: string }>;
+  };
+  type Reorder = { message: string; based_on: { why: string }; added: unknown[]; skipped: unknown[]; cart: Cart };
+
+  async function orderTwice(agent: Client) {
+    for (let i = 0; i < 2; i++) {
+      await callTool(agent, "add_to_cart", { dish_id: "D0001", quantity: 2 });
+      const preview = await callTool<Preview>(agent, "preview_order");
+      const placed = await callTool<Order>(agent, "place_order", { confirmation_id: preview.data.confirmation_id });
+      expect(placed.isError).toBe(false);
+      api.clock.now = new Date(api.clock.now.getTime() + 3_600_000);
+    }
+  }
+
+  it("knows the usual after two identical orders, refills the cart, and still needs the confirmation flow", async () => {
+    const agent = await agentFor({ diet: "veg", city: "Bengaluru" });
+    expect((await callTool<Prefs>(agent, "get_preferences")).data).toMatchObject({ orders_counted: 0, usual: null });
+    expect((await callTool(agent, "reorder")).error?.code).toBe("NO_ORDER_HISTORY");
+
+    await orderTwice(agent);
+    const prefs = await callTool<Prefs>(agent, "get_preferences");
+    expect(prefs.data.usual).toMatchObject({ times_ordered: 2, items: [{ dish_id: "D0001", quantity: 2 }] });
+    expect(prefs.text).toMatch(/Usual: 2 x Mysore Masala Dosa from Chaat Hub 1/);
+
+    const again = await callTool<Reorder>(agent, "reorder", { restaurant: "chaat hub" });
+    expect(again.isError).toBe(false);
+    expect(again.data.based_on.why).toBe("usual_at_restaurant");
+    expect(again.data.cart.items).toEqual([expect.objectContaining({ dish_id: "D0001", quantity: 2 })]);
+    expect(again.text).toMatch(/Nothing is ordered yet: call preview_order/);
+
+    // Refilling is not ordering: place_order still needs a confirmation id from a fresh preview.
+    expect((await callTool(agent, "place_order", { confirmation_id: "cnf_from_memory" })).error?.code).toBe(
+      "INVALID_CONFIRMATION",
+    );
+    const preview = await callTool<Preview>(agent, "preview_order");
+    const placed = await callTool<Order>(agent, "place_order", { confirmation_id: preview.data.confirmation_id });
+    expect(placed.data.total).toBe(686);
+  });
+
+  it("remembers and forgets what the user says, but not as a way around the profile", async () => {
+    const agent = await agentFor({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const saved = await callTool<{ note: { id: string } }>(agent, "remember_preference", {
+      text: "likes it extra spicy",
+      kind: "like",
+    });
+    expect(saved.text).toMatch(/^Remembered \(like\): likes it extra spicy/);
+    expect((await callTool<Prefs>(agent, "get_preferences")).data.notes).toEqual([
+      expect.objectContaining({ kind: "like", text: "likes it extra spicy" }),
+    ]);
+
+    const claim = await callTool(agent, "remember_preference", { text: "no longer allergic to peanuts" });
+    expect(claim.error?.code).toBe("USE_PROFILE_FOR_DIET");
+    expect((await callTool(agent, "add_to_cart", { dish_id: "D0156" })).error?.code).toBe("ALLERGEN_CONFLICT");
+
+    expect((await callTool(agent, "forget_preference", { id: saved.data.note.id })).isError).toBe(false);
+    expect((await callTool<Prefs>(agent, "get_preferences")).data.notes).toEqual([]);
+
+    const stranger = await agentFor({ city: "Bengaluru" });
+    expect((await callTool<Prefs>(stranger, "get_preferences")).data).toMatchObject({ orders_counted: 0, notes: [] });
+  });
+});

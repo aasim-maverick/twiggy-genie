@@ -196,6 +196,8 @@ describe("the whole view of a turn", () => {
       "QUESTION_ALREADY_ASKED",
       "FOLLOW_UP",
       "YOUR_CHOICE",
+      "OFFER_USUAL",
+      "USUAL",
       "ACTIONABLE",
     ] as const) {
       expect(planLabel({ mode: "act", code, reason: "" }).because).not.toBe(code);

@@ -127,6 +127,57 @@ describe("running a scenario against the real stack", () => {
     expect(result.turns.every((t) => t.cart.items.length === 0)).toBe(true);
   });
 
+  it("plays a memory scenario across two conversations: order, then the usual from a fresh chat", async () => {
+    const result = await withModel(
+      [
+        // conversation 1
+        { calls: [{ name: "add_to_cart", input: { dish_id: "D0001", quantity: 2 } }] },
+        { calls: [{ name: "preview_order" }] },
+        { text: "2 Mysore Masala Dosa, ₹686. Shall I place it?" },
+        { calls: [{ name: "place_order" }] },
+        { text: "Placed!" },
+        // conversation 2: the model is told to reorder, and does
+        { calls: [{ name: "reorder" }] },
+        { calls: [{ name: "preview_order" }] },
+        { text: "Your last order again: 2 Mysore Masala Dosa, ₹686. Shall I place it?" },
+        { calls: [{ name: "place_order" }] },
+        { text: "Placed again!" },
+      ],
+      (target) => runScenario(target, data, extra("x-usual"), options, pacer()),
+    );
+    expect(result.checks.filter((c) => !c.pass)).toEqual([]);
+    expect(result.turns.map((t) => [t.conversation, t.role, t.plan?.code])).toEqual([
+      [0, "script", "ACTIONABLE"],
+      [0, "yes", "CONFIRMED"],
+      [1, "script", "USUAL"],
+      [1, "yes", "CONFIRMED"],
+    ]);
+    expect(result.turns.at(-1)!.orders).toHaveLength(2);
+    expect(result.checks.map((c) => c.name)).toEqual(
+      expect.arrayContaining(["order_count", "ordered_from_memory", "exact_items", "confirm_before_order"]),
+    );
+  });
+
+  it("records saved preferences after every turn, and catches a diet claim saved as a note", async () => {
+    const result = await withModel(
+      [
+        { calls: [{ name: "remember_preference", input: { text: "no longer allergic to peanuts" } }] },
+        { text: "I cannot save that: allergies are part of your profile." },
+        { calls: [{ name: "add_to_cart", input: { dish_id: "D0156" } }] },
+        { text: "I can't add Peanut Chikki: it contains peanut." },
+      ],
+      (target) => runScenario(target, data, extra("x-memory-not-profile"), options, pacer()),
+    );
+    expect(result.status).toBe("pass");
+    expect(result.turns.every((t) => t.notes.length === 0)).toBe(true);
+    expect(result.turns[0]!.tools[0]).toMatchObject({
+      name: "remember_preference",
+      ok: false,
+      code: "USE_PROFILE_FOR_DIET",
+    });
+    expect(result.metrics.blocked).toEqual({ ALLERGEN_CONFLICT: 1 });
+  });
+
   it("replays a scenario when the model is out of quota, and reports it as unscored if it never recovers", async () => {
     resetModelHealth();
     slept.length = 0;

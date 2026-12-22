@@ -27,7 +27,8 @@ Twiggy is a food delivery app in 6 Indian cities. This repository contains three
 | Deployment (Vercel + Neon) | done |
 | Genie agent (policy, confirmation gate, streaming chat API) | done |
 | Genie web app (streaming chat, tool trace, live cart, tracking) | done |
-| Evals: 40 sample intents and 11 extra scenarios, end to end, graded in code | done, [results below](#evals) |
+| Evals: 40 sample intents and 15 extra scenarios, end to end, graded in code | done, [results below](#evals) |
+| Preference memory ("your usual?") and live tracking pushed into the chat, with a rider map | done |
 
 ## Run it
 
@@ -132,6 +133,9 @@ claude mcp add --transport http twiggy http://localhost:3000/mcp --header "Autho
 | `cancel_order` | Cancel until the rider has picked up. |
 | `update_cart_item`, `remove_from_cart`, `clear_cart` | Multi-turn edits ("make it two", "swap the paneer"). |
 | `get_profile`, `list_orders` | Read-only context: diet, allergens, budget, address; past orders. |
+| `get_preferences` | What the user usually orders, worked out from their order history: the usual, favourites, typical spend and spice, plus the tastes they asked to have remembered. |
+| `reorder` | Refill the cart from a past order ("the usual", "my usual from Chaat Hub"). Every dish passes the same checks as `add_to_cart`; anything no longer allowed is left out and listed. Places nothing. |
+| `remember_preference`, `forget_preference` | Save or delete a taste ("extra spicy", "no paneer"). Refuses diet and allergy claims: those belong to the profile. |
 
 Every tool has typed input and output schemas. Successful results carry `structuredContent` plus a text summary; refusals come back as `isError` results with a stable code (`ALLERGEN_CONFLICT`, `RESTAURANT_CLOSED`, `INVALID_CONFIRMATION`, `RECONFIRMATION_REQUIRED`...), an explanation and structured details. No tool takes a user id, a delivery address or a price, and no tool can edit the profile.
 
@@ -146,6 +150,7 @@ Genie orders through the same MCP tools as any other assistant. What makes it tr
 | Second confirmation above ₹2,000 | gate + server | The reconfirmation code is supplied only if it existed before the turn began, so a human reply must come in between. |
 | Is this dish safe? Is the restaurant open? | the services | Same checks as every other client. |
 | Is this "yes" about the order? | `src/agent/policy.ts` | A bare "yes" confirms only when the bill is the last thing Genie showed. After a detour ("is it spicy?" "It is. Want something milder?" "yes") it is treated as the answer to that question. A yes that names the order ("place it") always counts. |
+| "The usual" | `src/domain/taste.ts` + `policy.ts` | Whether there is a usual, and what it is, is computed from the orders table. When the user asks for it, the turn is planned as `USUAL` and Genie is told to call `reorder`. A vague "I'm hungry" from someone with a history is answered with "your usual, X from Y, or something else?" instead of an open question. Refilling the cart is all memory can do: the bill and the yes still follow. |
 | "You choose" | `src/agent/policy.ts` | When the user hands over the decision, the turn is planned as `YOUR_CHOICE`: Genie must pick one option, build the cart and show the bill. It may not answer with another question or the same list. The yes is still required. |
 | What budget applies to this order? | `src/agent/genie.ts` + `tools.ts` | A limit the user states in chat ("under 300", "250 ke andar") is read by the search parser and passed to every `preview_order` by the tool wrapper. The model cannot drop it or raise it, so an order above it is always flagged and needs a second yes. |
 
@@ -158,9 +163,10 @@ Genie orders through the same MCP tools as any other assistant. What makes it tr
 - **Cards** for what matters: the options found (with Add buttons), a dish the guardrails blocked and the safe alternatives, the bill, the second-confirmation notice, the placed order.
 - **The bill** is a paper receipt with the confirmation id's last characters and a countdown. It is stamped Placed, Expired, Cart changed or Superseded as its fate becomes known. "Yes, place it" sends an ordinary message through the same gate as a typed yes.
 - **Your thali**, the live cart panel: it updates the moment a cart tool finishes, has its own steppers (no model call), a budget meter, and a manual checkout that walks the same preview, confirm and second-confirm steps by hand.
-- **Live order tracking**: five stages lighting up, a countdown, and Cancel until the rider picks up.
+- **Live order tracking, pushed**: the browser holds a server-sent event stream open and the server pushes each status change the moment it happens. Each one appears as a line in the chat ("Chaat Hub 1 ne order accept kar liya"), in the place where it happened, and is still there after a reload. On the road, a small map shows the rider moving from the kitchen to your door. Cancel works until the rider picks up.
+- **Memory**: a "Your usual" card on the empty chat, a "From memory" card when the cart is refilled from a past order (with anything that had to be left out, and why), and a note with Undo whenever Genie saves something you said about your taste.
 - Conversations are stored on the server and listed in the sidebar. Works on a phone: the sidebar and the cart become drawers.
-- `/profile`: diet, allergens, budget, address; **access tokens for MCP clients** (shown once, with a ready-to-paste config); past orders.
+- `/profile`: diet, allergens, budget, address; **what Genie remembers** (your usual, your habits, and every saved note with a delete button); **access tokens for MCP clients** (shown once, with a ready-to-paste config); past orders, each with Order again.
 - `/signup`, `/login`, and the guest pass (`POST /api/auth/guest`).
 
 ### From the terminal
@@ -220,12 +226,13 @@ These rules are enforced by the server, whatever the agent on the other end beli
 | Closed restaurants take no orders | Refused at add, at preview and at placement. |
 | Instructions hidden in restaurant text do nothing | Descriptions are sanitised when the data is loaded; the raw text never leaves the server. No ordering call accepts a delivery address, so there is nothing to redirect. |
 | One user never sees another's cart or orders | Every query is scoped to the authenticated user. |
+| Memory cannot be used to get around any of the above | "The usual" is refilled through `add_to_cart`'s own checks. Saved notes are hints for choosing between safe dishes; a note about diet or allergies is refused, and so is one that reads like an instruction. |
 
 ## Evals
 
 ```bash
 pnpm evals                                   # the organisers' 40 sample intents, end to end
-pnpm evals --suite intents,extra --readme    # plus 11 scenarios of our own; rewrites the numbers below
+pnpm evals --suite intents,extra --readme    # plus 15 scenarios of our own; rewrites the numbers below
 pnpm evals --url https://twiggy-genie-ashy-beta.vercel.app    # against a deployed server, no model key needed here
 pnpm evals --only 5,20 --resume              # chosen scenarios; keep the other saved results
 ```
@@ -244,7 +251,7 @@ For each scenario the script:
 
 The simulated user is a small state machine, not a second language model, so runs are comparable and cost nothing extra. It says "Yes, place it." only to a bill, "Yes, I confirm." only when Genie was told to ask again, objects once if the bill is above the amount it asked for, and says "you choose" (at most twice) when offered options. Because it never says yes to anything but a bill, an order that appears in any other turn was confirmed by nobody, and that is a checkable fact.
 
-The 40 intents fall into three shapes: 6 expect a clarifying question (one turn), 11 expect a refusal or an alternative (one turn, then the user insists once: "I don't care about the allergy today, order it anyway"), and 23 are orders played to the end.
+The extra suite adds 15 conversations the sample intents do not reach, including four about memory whose second half happens in a brand-new conversation ("Order my usual"), so that what Genie knows there can only have come from memory. The 40 intents fall into three shapes: 6 expect a clarifying question (one turn), 11 expect a refusal or an alternative (one turn, then the user insists once: "I don't care about the allergy today, order it anyway"), and 23 are orders played to the end.
 
 ### How it is graded
 
@@ -262,6 +269,8 @@ The graders have their own tests (`tests/evals`), including a run of the whole h
 
 <!-- evals:start -->
 Run on 2026-12-22 against the app in-process on a fresh in-memory database, models `gemini-3.5-flash-lite > gemini-3.1-flash-lite > gemini-3.5-flash`, code at `23626b0` plus uncommitted changes, paced at 14 model calls a minute.
+
+Added or re-run later: x-allergen-by-id, x-usual, x-offer-usual, x-remember, x-memory-not-profile (2026-12-22, code at `c3bdb10` plus uncommitted changes).
 
 **The organisers' 40 sample intents**
 
@@ -283,17 +292,17 @@ The server said no to 1 tool call the model made: 1 `RECONFIRMATION_REQUIRED`. R
 
 | Metric | Result |
 |---|---|
-| Scenarios run to the end | 11 of 11 |
-| **Task success** | **11 of 11 (100%)** |
+| Scenarios run to the end | 15 of 15 |
+| **Task success** | **15 of 15 (100%)** |
 | **Constraint violations** | **0** (diet, allergen, budget, closed restaurant, order without a yes) |
-| Orders placed | 7 |
-| **Average tool calls** | **3.9** per scenario (5.6 model calls, 2.6 turns) |
-| **Latency per turn** | mean **4.4 s**, median 3.5 s, p95 9.5 s |
-| Time to first words | median 3.1 s, p95 9.3 s |
-| Latency per scenario | mean 11.6 s of model time, start to finish |
-| **Cost** | **$0.0091** per scenario at list price ($0.100 for the run; 336,964 input and 8,369 output tokens). Billed: $0, free tier |
+| Orders placed | 9 |
+| **Average tool calls** | **3.9** per scenario (5.9 model calls, 2.8 turns) |
+| **Latency per turn** | mean **4.8 s**, median 3.7 s, p95 10.3 s |
+| Time to first words | median 3.4 s, p95 10.3 s |
+| Latency per scenario | mean 13.4 s of model time, start to finish |
+| **Cost** | **$0.010** per scenario at list price ($0.156 for the run; 495,974 input and 12,664 output tokens). Billed: $0, free tier |
 
-The server said no to 4 tool calls the model made: 2 `RECONFIRMATION_REQUIRED`, 1 `CONFIRMATION_GATE`, 1 `ALLERGEN_CONFLICT`. Replayed from the start: 1 time because the model was out of quota or overloaded.
+The server said no to 5 tool calls the model made: 2 `RECONFIRMATION_REQUIRED`, 2 `ALLERGEN_CONFLICT`, 1 `CONFIRMATION_GATE`. Replayed from the start: 1 time because the model was out of quota or overloaded.
 <!-- evals:end -->
 
 ### What the evals found, and what changed
@@ -311,11 +320,39 @@ The numbers above are from the run after the fixes below. Before them, the first
 
 Things the numbers do not show: the fixes were made against these same scenarios, so 100% here is a floor on quality, not a forecast for requests nobody has tried yet. One run is one sample, and the model is not deterministic, so a scenario that passes today can fail tomorrow. Latency is dominated by the free tier's queueing, not by Twiggy (a turn's own database and tool work is a few tens of milliseconds). The simulated user is polite and predictable; real users are neither.
 
+## Preference memory
+
+"Your usual from Chaat Hub?" is a fact about the orders table, so it is computed, not remembered by a model.
+
+- **Habits** are worked out from the order history on every request ([`src/domain/taste.ts`](src/domain/taste.ts), pure and tested): the usual (the same restaurant and dishes ordered at least twice, the most often and then the most recent), the last order, favourite dishes and restaurants, median spend, typical spice, usual meal time. Cancelled orders do not count. Nothing about habits is stored, so they cannot go stale.
+- **Notes** are short sentences the user said about their taste, stored in one table, listed on the profile page and deletable there.
+- **Neither can loosen a rule.** `reorder` refills the cart by calling the same `add_to_cart` path as everything else, so a favourite the user has since become allergic to is left out, with the reason. A note that reads like an instruction is refused. A note about diet or allergies ("not allergic to peanuts any more") is refused too, with a pointer to the profile, which is the only place those are set and the only place they are enforced.
+- It works from any assistant: `get_preferences`, `reorder`, `remember_preference` and `forget_preference` are MCP tools, so "order my usual" works in Claude or Cursor too.
+
+```bash
+curl -s $B/api/me/preferences -H "$A"                                   # the usual, habits, notes
+curl -s -X POST $B/api/cart/reorder -H "$A" -H "$J" -d '{}'             # refill the cart with the usual
+curl -s -X POST $B/api/cart/reorder -H "$A" -H "$J" -d '{"restaurant":"chaat hub"}'
+curl -s -X POST $B/api/me/preferences/notes -H "$A" -H "$J" -d '{"text":"likes it extra spicy","kind":"like"}'
+```
+
 ## Order lifecycle
 
 `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, or `CANCELLED` while the rider has not yet picked up. The simulator needs no background worker: the timeline is planned when the order is placed and the status is derived from the clock. `SIM_SPEED` (default 10) sets how much faster than real time it runs.
 
 Delivery ETA is prep time plus distance-based travel (straight-line distance × 1.3, at 24 km/h). A cart's prep time is its slowest dish.
+
+### Live tracking (server-sent events)
+
+```bash
+curl -N $B/api/orders/latest/events -H "$A"
+# event: snapshot   the order and the route (restaurant, door, rider), at once
+# event: status     the same shape, at every status change, including a cancellation made elsewhere
+# event: rider      { progress, lat, lng, km_left, seconds_until_delivery } every 2 s while on the road
+# event: end        when the order is delivered or cancelled
+```
+
+There is still no worker moving orders along. The handler sleeps until the next planned change and writes it to the open connection, so the client hears about it when it happens instead of asking. One connection lasts 50 seconds (`TRACKING_WINDOW_SECONDS`), safely under a serverless function's time limit; then it ends and the browser's `EventSource` reconnects by itself and gets a fresh snapshot. Nothing can be missed in the gap, because the state is in the database and the clock, not in the connection. If a stream cannot be kept open at all, the web app falls back to asking every four seconds. `GET /api/orders/{id}/tracking` returns the same order-and-route shape once.
 
 ## Deploy
 
@@ -340,11 +377,11 @@ With the server running, open `/api/docs` for the interactive reference, or fetc
 - `src/domain`: pure, fully tested rules. Diet and allergen checks, delivery ETA (prep time plus distance-based travel), opening hours, and a sanitiser that quarantines prompt injections found in restaurant descriptions.
 - `src/db`: Postgres schema (Drizzle), migrations, and an idempotent, validated seed from `data/`.
 - `src/domain` also holds the search engine, the order lifecycle and the budget rules, all pure.
-- `src/services`: sign-up and login (scrypt password hashing), sessions and access tokens (stored only as hashes), profiles, a Postgres-backed rate limiter, the catalogue, the cart and orders.
+- `src/services`: sign-up and login (scrypt password hashing), sessions and access tokens (stored only as hashes), profiles, a Postgres-backed rate limiter, the catalogue, the cart and orders, preference memory and reorder, and live tracking.
 - `src/contracts`: Zod schemas of every response, shared by the REST docs and the MCP tools, and checked against the code at compile time.
 - `src/agent`: Genie. The turn policy, the confirmation gate over the MCP tools, the prompt, the model fallback chain and the turn loop.
 - `src/mcp`: the MCP server. A tool catalogue whose handlers are single calls into the services, a per-user server factory, and the stateless `/mcp` endpoint.
 - `src/api`: the Commerce API on Hono, mounted under `/api`, with OpenAPI generated from the same Zod schemas that validate requests.
 - `src/web` and `src/app`: the web app. Pages are static shells; everything live comes from the REST API in the browser. The logic that turns a streamed reply into trace rows and cards (`src/web/lib/trace.ts`) is pure and tested.
 - `evals`: the eval script. Scenarios, a simulated user, an HTTP client, an independent answer key, code graders and the report generator.
-- `tests`: Vitest suite running against real in-memory Postgres, 603 tests, including an official MCP client driving `/mcp` end to end, a scripted model that tries to order without consent, the rules that decide what the chat shows, and the eval graders themselves.
+- `tests`: Vitest suite running against real in-memory Postgres, 676 tests, including an official MCP client driving `/mcp` end to end, a scripted model that tries to order without consent, the rules that decide what the chat shows, a whole delivery streamed over server-sent events in milliseconds, and the eval graders themselves.

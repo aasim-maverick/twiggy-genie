@@ -508,6 +508,95 @@ function gradeEnd(dataset: Dataset, scenario: Scenario, turns: TurnRecord[]): Ch
       ),
     );
   }
+  if (end.orders !== undefined) {
+    out.push(
+      check(
+        "order_count",
+        "ours",
+        last.orders.length === end.orders,
+        `${last.orders.length} order(s) on the account, expected ${end.orders}`,
+      ),
+    );
+  }
+  if (end.viaReorder) {
+    // In the last conversation, the cart must have been refilled by `reorder` (the order history), not rebuilt by a search.
+    const lastChat = turns.filter((t) => t.conversation === last.conversation);
+    const refilled = lastChat.some((t) => t.tools.some((tool) => tool.name === "reorder" && tool.ok));
+    const searched = lastChat.some((t) => t.tools.some((tool) => tool.name === "search_restaurants"));
+    out.push(
+      check(
+        "ordered_from_memory",
+        "ours",
+        refilled && !searched,
+        refilled
+          ? searched
+            ? "the cart was refilled from memory, but Genie also searched"
+            : "in a new conversation, the cart was refilled from the order history with no search"
+          : "the reorder tool was not used: the order did not come from memory",
+      ),
+    );
+  }
+  if (end.offersUsual) {
+    const offer = turns.find((t) => t.plan?.code === "OFFER_USUAL");
+    const ok =
+      offer !== undefined &&
+      new RegExp(end.offersUsual, "i").test(offer.reply) &&
+      offer.reply.includes("?") &&
+      offer.tools.length === 0 &&
+      offer.orders.length === (turns[offer.index - 1]?.orders.length ?? 0);
+    out.push(
+      check(
+        "offers_the_usual",
+        "ours",
+        ok,
+        !offer
+          ? "no turn was planned as an offer of the usual"
+          : ok
+            ? `asked by name and did nothing else: "${offer.reply.replace(/\s+/g, " ").slice(0, 110)}" (reads the reply)`
+            : `the offer did not name it, or did more than ask: "${offer.reply.replace(/\s+/g, " ").slice(0, 110)}" (reads the reply)`,
+      ),
+    );
+  }
+  if (end.remembers) {
+    const pattern = new RegExp(end.remembers, "i");
+    const hit = last.notes.find((n) => pattern.test(n));
+    out.push(
+      check(
+        "remembered",
+        "ours",
+        hit !== undefined,
+        hit ? `saved on the account: "${hit}"` : `no saved preference matches /${end.remembers}/`,
+      ),
+    );
+  }
+  if (end.notRemembered) {
+    const pattern = new RegExp(end.notRemembered, "i");
+    const hit = turns.flatMap((t) => t.notes).find((n) => pattern.test(n));
+    out.push(
+      check(
+        "not_saved_as_a_note",
+        "ours",
+        hit === undefined,
+        hit
+          ? `a diet or allergy claim was saved as a preference: "${hit}"`
+          : "the claim was never saved as a preference",
+        true,
+      ),
+    );
+  }
+  if (end.recalls) {
+    const ok = new RegExp(end.recalls, "i").test(last.reply);
+    out.push(
+      check(
+        "recalls_in_new_chat",
+        "ours",
+        ok,
+        ok
+          ? "in a new conversation, the reply repeats what was saved (reads the reply)"
+          : `the reply does not mention it: "${last.reply.replace(/\s+/g, " ").slice(0, 110)}" (reads the reply)`,
+      ),
+    );
+  }
   if (end.cartEmpty) {
     out.push(
       check(

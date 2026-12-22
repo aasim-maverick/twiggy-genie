@@ -7,6 +7,13 @@ import { getApi } from "@/api";
  */
 const handle = (request: Request) => getApi().fetch(request);
 
+/**
+ * Seconds a request may run on the host. Everything answers in well under a
+ * second except two streams: a chat turn, and live order tracking, which holds
+ * its connection for TRACKING_WINDOW_SECONDS (50) before the browser reconnects.
+ */
+export const maxDuration = 60;
+
 export {
   handle as GET,
   handle as POST,

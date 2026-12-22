@@ -8,6 +8,8 @@ export interface ApiDeps {
   now?: () => Date;
   /** Tests inject a scripted language model for Genie here. Production resolves it from the environment. */
   genieModel?: () => ResolvedModel;
+  /** Tests replace the wait inside streaming endpoints, so a five-minute delivery plays out in milliseconds. */
+  sleep?: (ms: number) => Promise<unknown>;
 }
 
 export type ApiEnv = {
@@ -19,5 +21,6 @@ export type ApiEnv = {
     genieModel?: ResolvedModel;
     /** A live clock (unlike `now`, which is frozen for the request). For things that measure elapsed time. */
     clock: () => Date;
+    sleep: (ms: number) => Promise<unknown>;
   };
 };

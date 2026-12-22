@@ -19,10 +19,17 @@ export interface CallOptions {
 }
 
 /** The real API on a fresh in-memory database. Requests go through `app.request`, no network. */
-export async function createTestApi(options: { genieModel?: () => ResolvedModel } = {}): Promise<TestApi> {
+export async function createTestApi(
+  options: { genieModel?: () => ResolvedModel; sleep?: (ms: number, clock: { now: Date }) => Promise<unknown> } = {},
+): Promise<TestApi> {
   const t = await createTestDb();
   const clock = { now: new Date("2026-12-21T12:00:00Z") };
-  const app = createApi({ db: async () => t.db, now: () => clock.now, genieModel: options.genieModel });
+  const app = createApi({
+    db: async () => t.db,
+    now: () => clock.now,
+    genieModel: options.genieModel,
+    sleep: options.sleep ? (ms) => options.sleep!(ms, clock) : undefined,
+  });
 
   const call: TestApi["call"] = (method, path, opts = {}) => {
     const headers: Record<string, string> = { ...opts.headers };
@@ -82,4 +89,27 @@ export async function evalSession(
     patch: (path, json = {}) => api.call("PATCH", path, { bearer: token, json }),
     del: (path) => api.call("DELETE", path, { bearer: token }),
   };
+}
+
+/** Adds dishes, previews and places: the shortest honest path to an order. Returns the placed order. */
+export async function placeOrderOf(
+  session: Session,
+  items: Array<[dishId: string, quantity?: number]>,
+): Promise<{ order_id: string; total: number; status: string }> {
+  await session.del("/api/cart");
+  for (const [dish_id, quantity = 1] of items) {
+    const added = await session.post("/api/cart/items", { dish_id, quantity });
+    if (!added.ok) throw new Error(`could not add ${dish_id}: ${await added.text()}`);
+  }
+  const preview = (await (await session.post("/api/orders/preview", {})).json()) as { confirmation_id: string };
+  let res = await session.post("/api/orders", { confirmation_id: preview.confirmation_id });
+  if (res.status === 409) {
+    const body = (await res.json()) as { error: { details: { reconfirmation_code: string } } };
+    res = await session.post("/api/orders", {
+      confirmation_id: preview.confirmation_id,
+      reconfirmation_code: body.error.details.reconfirmation_code,
+    });
+  }
+  if (res.status !== 201) throw new Error(`could not place: ${await res.text()}`);
+  return (await res.json()) as { order_id: string; total: number; status: string };
 }

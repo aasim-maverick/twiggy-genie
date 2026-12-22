@@ -14,6 +14,7 @@ import {
   planTimeline,
   progress,
   reconfirmationReasons,
+  riderProgress,
   secondsUntilDelivery,
   statusAt,
   type BudgetCheck,
@@ -488,11 +489,35 @@ async function findOrder(
   return order;
 }
 
+export interface OrderDetail {
+  view: OrderView;
+  /** Where it is going, with coordinates. Only for the user's own tracking screen. */
+  delivery: OrderRow["delivery"];
+  /** 0 to 1 along the road from the restaurant to the door. */
+  riderProgress: number;
+}
+
 /** Status of one order. Without an id, the most recent order. */
-export async function trackOrder(db: Db, user: UserRow, orderId?: string | null, now = new Date()): Promise<OrderView> {
+export async function trackOrder(db: Db, user: UserRow, orderId?: string | null, now?: Date): Promise<OrderView>;
+export async function trackOrder(
+  db: Db,
+  user: UserRow,
+  orderId: string | null | undefined,
+  now: Date,
+  detail: true,
+): Promise<OrderDetail>;
+export async function trackOrder(
+  db: Db,
+  user: UserRow,
+  orderId?: string | null,
+  now = new Date(),
+  detail = false,
+): Promise<OrderView | OrderDetail> {
   const order = await findOrder(db, user.id, orderId);
   const items = await db.select().from(orderItems).where(eq(orderItems.orderId, order.id));
-  return orderView(order, items, now);
+  const view = orderView(order, items, now);
+  if (!detail) return view;
+  return { view, delivery: order.delivery, riderProgress: order.cancelledAt ? 0 : riderProgress(order, now) };
 }
 
 export async function listOrders(db: Db, user: UserRow, limit = 10, now = new Date()): Promise<OrderView[]> {

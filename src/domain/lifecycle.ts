@@ -92,3 +92,14 @@ export function progress(timeline: Timeline, now: Date): number {
   if (total <= 0) return 1;
   return Math.min(1, Math.max(0, (now.getTime() - timeline.placedAt.getTime()) / total));
 }
+
+/**
+ * 0 to 1: how far the rider is along the road from the restaurant to the door.
+ * 0 until pickup, 1 once delivered. Like the status, it is read off the clock,
+ * so every client that asks at the same moment sees the rider in the same place.
+ */
+export function riderProgress(timeline: Timeline, now: Date): number {
+  const leg = timeline.deliveredAt.getTime() - timeline.outForDeliveryAt.getTime();
+  if (leg <= 0) return now.getTime() >= timeline.deliveredAt.getTime() ? 1 : 0;
+  return Math.min(1, Math.max(0, (now.getTime() - timeline.outForDeliveryAt.getTime()) / leg));
+}

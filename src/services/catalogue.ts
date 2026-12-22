@@ -41,6 +41,7 @@ interface Loaded extends Catalogue {
   restaurants: RestaurantRow[];
   dishes: DishRow[];
   restaurantById: Map<string, RestaurantRow>;
+  dishById: Map<string, DishRow>;
   dishesByRestaurant: Map<string, DishRow[]>;
   loadedAt: number;
 }
@@ -70,6 +71,7 @@ export async function getCatalogue(db: Db): Promise<Loaded> {
       restaurants: rs,
       dishes: ds,
       restaurantById: new Map(rs.map((r) => [r.id, r])),
+      dishById: new Map(ds.map((d) => [d.id, d])),
       dishesByRestaurant,
       loadedAt: Date.now(),
     };

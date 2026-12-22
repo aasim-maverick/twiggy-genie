@@ -10,6 +10,7 @@ import { catalogueRoutes } from "./routes/catalogue";
 import { chatRoutes } from "./routes/chat";
 import { evalRoutes } from "./routes/eval";
 import { meRoutes } from "./routes/me";
+import { memoryRoutes } from "./routes/memory";
 import { metaRoutes } from "./routes/meta";
 import { orderRoutes } from "./routes/orders";
 
@@ -43,6 +44,7 @@ export function createApi(deps: ApiDeps) {
     c.set("db", await deps.db());
     c.set("now", deps.now?.() ?? new Date());
     c.set("clock", deps.now ?? (() => new Date()));
+    c.set("sleep", deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))));
     if (deps.genieModel) c.set("genieModel", deps.genieModel());
     await next();
   });
@@ -54,6 +56,8 @@ export function createApi(deps: ApiDeps) {
   app.route("/", meRoutes);
   app.route("/", evalRoutes);
   app.route("/", catalogueRoutes);
+  // Before the cart routes: POST /cart/reorder must not be taken for a cart item.
+  app.route("/", memoryRoutes);
   app.route("/", cartRoutes);
   app.route("/", orderRoutes);
   app.route("/", chatRoutes);

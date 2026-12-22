@@ -1,4 +1,8 @@
 import type {
+  NoteView,
+  PreferencesView,
+  ReorderView,
+  TrackingView,
   CartView,
   ConversationSummary,
   GenieMessage,
@@ -109,6 +113,20 @@ export const api = {
   orders: (limit = 10) => request<{ orders: OrderView[] }>("GET", `/api/orders?limit=${limit}`).then((r) => r.orders),
   order: (id: string) => request<OrderView>("GET", `/api/orders/${encodeURIComponent(id)}`),
   cancelOrder: (id: string) => request<OrderView>("POST", `/api/orders/${encodeURIComponent(id)}/cancel`, {}),
+
+  tracking: (id: string) => request<TrackingView>("GET", `/api/orders/${encodeURIComponent(id)}/tracking`),
+  /** The live event stream for an order. An EventSource sends the session cookie by itself. */
+  orderEventsUrl: (id: string) => `/api/orders/${encodeURIComponent(id)}/events`,
+
+  /* memory */
+  preferences: () => request<PreferencesView>("GET", "/api/me/preferences"),
+  rememberNote: (text: string, kind: NoteView["kind"] = "note") =>
+    request<{ message: string; note: NoteView }>("POST", "/api/me/preferences/notes", { text, kind }).then(
+      (r) => r.note,
+    ),
+  forgetNote: (id: string) => request<void>("DELETE", `/api/me/preferences/notes/${encodeURIComponent(id)}`),
+  reorder: (input: { order_id?: string; restaurant?: string } = {}) =>
+    request<ReorderView>("POST", "/api/cart/reorder", input),
 
   /* conversations with Genie */
   chats: () => request<{ chats: ConversationSummary[] }>("GET", "/api/chats").then((r) => r.chats),

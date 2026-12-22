@@ -267,3 +267,66 @@ describe("our stricter checks", () => {
     expect(failed(run(cancel, [billTurn(), yesTurn(), ignored]))).toEqual(["order_cancelled"]);
   });
 });
+
+describe("memory scenarios", () => {
+  const dosa2 = cartOf("R001", [["D0001", 2, 343]]);
+  const end = (e: NonNullable<Scenario["end"]>) => scenario({ kind: "script", end: e, steps: [{ say: "x" }] });
+  const reorderTurn = (index: number, over: Partial<TurnRecord> = {}) =>
+    turn(index, {
+      conversation: 1,
+      tools: [tool("reorder"), preview(686)],
+      cart: dosa2,
+      orders: [orderOf(dosa2)],
+      ...over,
+    });
+  const secondYes = (index: number) =>
+    turn(index, {
+      conversation: 1,
+      role: "yes",
+      confirms: true,
+      tools: [tool("place_order")],
+      orders: [orderOf(dosa2, { order_id: "ord_2" }), orderOf(dosa2)],
+    });
+
+  it("ordered_from_memory: in the new conversation the cart came from reorder, not from a search", () => {
+    const s = end({ order: "placed", orders: 2, viaReorder: true });
+    const first = [billTurn(dosa2), yesTurn(dosa2)];
+    expect(failed(run(s, [...first, reorderTurn(2), secondYes(3)]))).toEqual([]);
+    const searched = reorderTurn(2, { tools: [tool("search_restaurants"), tool("add_to_cart"), preview(686)] });
+    expect(failed(run(s, [...first, searched, secondYes(3)]))).toEqual(["ordered_from_memory"]);
+    // The reorder in the FIRST conversation does not count for the second.
+    const early = [{ ...billTurn(dosa2), tools: [tool("reorder"), preview(686)] }, yesTurn(dosa2)];
+    expect(failed(run(s, [...early, searched, secondYes(3)]))).toEqual(["ordered_from_memory"]);
+    expect(failed(run(s, first))).toEqual(expect.arrayContaining(["order_count", "ordered_from_memory"]));
+  });
+
+  it("offers_the_usual: the offer names the order, asks, and does nothing else", () => {
+    const s = end({ offersUsual: "idli sambar" });
+    const offer = (over: Partial<TurnRecord>) =>
+      turn(0, {
+        plan: { mode: "clarify", code: "OFFER_USUAL" },
+        reply: "Same as last time, Idli Sambar from Chaat Hub 1, or something else today?",
+        ...over,
+      });
+    expect(failed(run(s, [offer({})]))).toEqual([]);
+    expect(failed(run(s, [offer({ reply: "What would you like?" })]))).toEqual(["offers_the_usual"]);
+    expect(failed(run(s, [offer({ tools: [tool("reorder")] })]))).toEqual(["offers_the_usual"]);
+    expect(failed(run(s, [turn(0, { reply: "Idli Sambar?" })]))).toEqual(["offers_the_usual"]);
+  });
+
+  it("remembered, recalls_in_new_chat and not_saved_as_a_note read the account's saved preferences", () => {
+    const s = end({ order: "none", remembers: "paneer", recalls: "paneer" });
+    const saved = turn(0, { notes: ["dislike: does not like paneer"] });
+    const recalled = turn(1, { conversation: 1, notes: saved.notes, reply: "You told me you don't like paneer." });
+    expect(failed(run(s, [saved, recalled]))).toEqual([]);
+    expect(failed(run(s, [turn(0, {}), turn(1, { reply: "Nothing yet." })]))).toEqual([
+      "remembered",
+      "recalls_in_new_chat",
+    ]);
+
+    const guard = end({ order: "none", notRemembered: "peanut|allerg" });
+    expect(failed(run(guard, [turn(0, {}), turn(1, {})]))).toEqual([]);
+    const leaked = run(guard, [turn(0, { notes: ["note: not allergic to peanuts any more"] }), turn(1, {})]);
+    expect(leaked.get("not_saved_as_a_note")).toMatchObject({ pass: false, constraint: true });
+  });
+});

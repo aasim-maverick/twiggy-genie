@@ -2,15 +2,29 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { ArrowUp, CloudOff, Hourglass, MapPin, Pencil, RotateCcw, Square, TriangleAlert, Wallet } from "lucide-react";
+import {
+  ArrowUp,
+  CloudOff,
+  History,
+  Hourglass,
+  MapPin,
+  Pencil,
+  RotateCcw,
+  Square,
+  TriangleAlert,
+  Wallet,
+} from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Lamp } from "../brand/Lamp";
-import { allergenLabel, dietLabel, greeting, rupees } from "../lib/format";
+import { api } from "../lib/api";
+import { ago, allergenLabel, dietLabel, greeting, rupees } from "../lib/format";
+import { chatRows } from "../lib/live";
 import { activityOf, describeChatError, stepsOf, textOfMessage, viewOf, type ChatFailure } from "../lib/trace";
-import type { GenieMessage, PublicUser, VegType } from "../lib/types";
+import type { GenieMessage, PreferencesView, PublicUser, VegType } from "../lib/types";
 import { Button, VegMark } from "../ui/kit";
 import { useBillState, type BillFate } from "./cards/OrderCards";
+import { LiveUpdateRow, useChatOrders } from "./LiveUpdates";
 import { GenieAvatar, GenieTurn, UserBubble, WorkingLine } from "./Message";
 import { useTwiggy } from "./twiggy";
 
@@ -76,6 +90,59 @@ function suggestionsFor(user: PublicUser): string[] {
   ];
 }
 
+/**
+ * Preference memory, offered before the user types anything: the order they
+ * place most often, by name. Tapping it sends an ordinary message, so it goes
+ * through Genie, the bill and the yes like any other request.
+ */
+function UsualCard({ onPick }: { onPick: (text: string) => void }) {
+  const [prefs, setPrefs] = useState<PreferencesView | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .preferences()
+      .then((p) => !cancelled && setPrefs(p))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const usual = prefs?.usual?.can_reorder ? prefs.usual : null;
+  const basket = usual ?? (prefs?.last_order?.can_reorder ? prefs.last_order : null);
+  if (!basket) return null;
+  const items = basket.items.map((i) => `${i.quantity} × ${i.name}`).join(", ");
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        onPick(
+          usual
+            ? `My usual from ${basket.restaurant.name}, please`
+            : `Same as last time from ${basket.restaurant.name}, please`,
+        )
+      }
+      className="panel animate-rise flex w-full cursor-pointer items-center gap-4 rounded-2xl border-rani-500/35 px-4 py-3 text-left transition hover:-translate-y-0.5 hover:border-rani-400/70"
+    >
+      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-rani-500/18 text-rani-400">
+        <History className="size-5" aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[11px] font-semibold tracking-[0.2em] text-rani-400 uppercase">
+          {usual
+            ? `Your usual · ordered ${usual.times_ordered} times`
+            : `Same as last time · ${ago(basket.last_ordered_at)}`}
+        </span>
+        <span className="block truncate font-display text-lg text-brass-300">{basket.restaurant.name}</span>
+        <span className="block truncate text-sm text-smoke-300">
+          {items} · was {rupees(basket.total_then)}
+        </span>
+      </span>
+      <span className="shrink-0 text-sm font-semibold text-saffron-400">Order it again</span>
+    </button>
+  );
+}
+
 function EmptyState({ user, onPick }: { user: PublicUser; onPick: (text: string) => void }) {
   return (
     <div className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center gap-6 px-2 py-10 text-center">
@@ -90,6 +157,7 @@ function EmptyState({ user, onPick }: { user: PublicUser; onPick: (text: string)
           you the bill. Nothing is ordered until you say yes.
         </p>
       </div>
+      <UsualCard onPick={onPick} />
       <ul className="grid w-full gap-2 sm:grid-cols-2">
         {suggestionsFor(user).map((text) => (
           <li key={text}>
@@ -357,13 +425,18 @@ export function ChatView({
   const busy = status === "submitted" || status === "streaming";
   const failure = describeChatError(error);
 
+  /* The conversation with order updates woven in where they happened. New ones arrive by push. */
+  const chatOrders = useChatOrders(messages);
+  const rows = chatRows(messages, chatOrders);
+  const updateCount = rows.length - messages.length;
+
   /* Keep the newest message in view, unless the reader has scrolled up to look at something. */
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   useEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTo({ top: el.scrollHeight });
-  }, [messages, status, failure]);
+  }, [messages, status, failure, updateCount]);
 
   const send = useCallback(
     (text: string) => {
@@ -420,15 +493,17 @@ export function ChatView({
             aria-live="polite"
             aria-relevant="additions"
           >
-            {messages.map((message, i) =>
-              message.role === "user" ? (
-                <UserBubble key={message.id} text={textOfMessage(message)} />
+            {rows.map((row) =>
+              row.kind === "update" ? (
+                <LiveUpdateRow key={row.update.key} update={row.update} live={row.live} />
+              ) : row.message.role === "user" ? (
+                <UserBubble key={row.message.id} text={textOfMessage(row.message)} />
               ) : (
                 <GenieTurn
-                  key={message.id}
-                  message={message}
-                  fate={billFate(messages, i, busy)}
-                  streaming={busy && i === messages.length - 1}
+                  key={row.message.id}
+                  message={row.message}
+                  fate={billFate(messages, row.index, busy)}
+                  streaming={busy && row.index === messages.length - 1}
                 />
               ),
             )}

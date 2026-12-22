@@ -71,6 +71,19 @@ const ID_MEANS: Record<string, string> = {
 const TOOL_ALIASES: Record<string, Record<string, string>> = {
   // In search, "budget" is a per-dish price ceiling; in preview_order it is the order total.
   search_restaurants: { budget: "max_price" },
+  // reorder takes a restaurant NAME or id, so the global "restaurant -> restaurant_id" rule must not apply.
+  reorder: {
+    restaurant: "restaurant",
+    restaurant_id: "restaurant",
+    restaurantid: "restaurant",
+    restaurant_name: "restaurant",
+    name: "restaurant",
+    from: "restaurant",
+    id: "order_id",
+  },
+  // Here "text" is the preference itself, not a search query.
+  remember_preference: { text: "text", preference: "text", note: "text", content: "text", type: "kind" },
+  forget_preference: { id: "id", preference_id: "id", note_id: "id" },
 };
 
 const NUMBERS = new Set([

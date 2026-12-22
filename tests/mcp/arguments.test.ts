@@ -80,4 +80,19 @@ describe("normalizeToolArguments", () => {
       quantity: "two",
     });
   });
+
+  it("keeps the memory tools' own parameter names: a restaurant name is not a restaurant id, a note is not a query", () => {
+    expect(normalizeToolArguments("reorder", { restaurant: "Chaat Hub" })).toEqual({ restaurant: "Chaat Hub" });
+    expect(normalizeToolArguments("reorder", { restaurantName: "Chaat Hub", orderId: "ord_1" })).toEqual({
+      restaurant: "Chaat Hub",
+      order_id: "ord_1",
+    });
+    expect(normalizeToolArguments("reorder", { id: "ord_1" })).toEqual({ order_id: "ord_1" });
+    expect(normalizeToolArguments("remember_preference", { text: "extra spicy", type: "like" })).toEqual({
+      text: "extra spicy",
+      kind: "like",
+    });
+    expect(normalizeToolArguments("remember_preference", { preference: "no paneer" })).toEqual({ text: "no paneer" });
+    expect(normalizeToolArguments("forget_preference", { preference_id: "prf_1" })).toEqual({ id: "prf_1" });
+  });
 });

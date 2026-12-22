@@ -14,6 +14,7 @@ import { viewCart } from "@/services/cart";
 import { getCatalogue } from "@/services/catalogue";
 import { loadMessages, openConversation, saveMessages, setTitleIfNew, type StoredMessage } from "@/services/chat";
 import { badRequest } from "@/services/errors";
+import { getPreferences } from "@/services/memory";
 import { getPendingPreview, listOrders } from "@/services/orders";
 import { getUser } from "@/services/profile";
 import { resolveModel, type ResolvedModel } from "./model";
@@ -193,11 +194,24 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
     getUser(deps.db, userId),
     getCatalogue(deps.db),
   ]);
-  const [cart, pendingPreview, recentOrders] = await Promise.all([
+  const [cart, pendingPreview, recentOrders, memory] = await Promise.all([
     viewCart(deps.db, user, startedAt),
     getPendingPreview(deps.db, user, startedAt),
     listOrders(deps.db, user, 1, startedAt),
+    getPreferences(deps.db, user, startedAt),
   ]);
+  // What "the usual" would be today: a repeated order if there is one, else the last order, and only if it can be ordered.
+  const repeatBasket = memory.usual?.can_reorder
+    ? memory.usual
+    : memory.last_order?.can_reorder
+      ? memory.last_order
+      : null;
+  const repeatable = repeatBasket
+    ? {
+        label: `${repeatBasket.items.map((i) => `${i.quantity} x ${i.name}`).join(", ")} from ${repeatBasket.restaurant.name}`,
+        kind: repeatBasket === memory.usual ? ("usual" as const) : ("last_order" as const),
+      }
+    : null;
 
   /* ---- the decision, in code ---- */
   const previous = stored.findLast((m) => m.role === "assistant");
@@ -211,6 +225,8 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
     previousTurnWasQuestion: previousPlan?.mode === "clarify",
     previousTurnShowedSomething: Boolean(previous?.parts.some(isToolPart)),
     previewJustPresented: pendingPreview !== null && presentedPreview(previous, pendingPreview.id),
+    repeatable,
+    previousTurnOfferedUsual: previousPlan?.code === "OFFER_USUAL",
   });
 
   /* ---- the tools, limited to what the decision allows ---- */
@@ -238,7 +254,8 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
   // clarify: no tools at all. Otherwise every tool is visible, and place_order is
   // guarded by the gate above: a model that reaches for it too early gets a refusal
   // that tells it what to do instead, which reads better than a tool that vanishes.
-  const activeTools = plan.mode === "clarify" ? [] : Object.keys(tools);
+  // get_preferences is for outside assistants: Genie is handed the same facts in <state> on every turn.
+  const activeTools = plan.mode === "clarify" ? [] : Object.keys(tools).filter((name) => name !== "get_preferences");
 
   const userMessage: GenieMessage = { id: input.messageId, role: "user", parts: [{ type: "text", text }] };
   // Save the user's message straight away: if the model call fails, their words are not lost.
@@ -254,7 +271,16 @@ export async function prepareTurn(deps: GenieDeps, userId: string, input: TurnIn
   return {
     plan,
     instructions: buildInstructions(
-      { user, cart, pendingPreview, latestOrder: recentOrders[0] ?? null, now: startedAt, cuisines, orderBudget },
+      {
+        user,
+        cart,
+        pendingPreview,
+        latestOrder: recentOrders[0] ?? null,
+        now: startedAt,
+        cuisines,
+        orderBudget,
+        memory,
+      },
       plan,
     ),
     // A retried message (same id) is already in the stored history; it must not be shown to the model twice.

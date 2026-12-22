@@ -56,6 +56,8 @@ export function turn(index: number, over: Partial<TurnRecord> = {}): TurnRecord 
     server_ms: 3900,
     cart: emptyCart,
     orders: [],
+    conversation: 0,
+    notes: [],
     ...over,
   };
 }

@@ -1,14 +1,15 @@
 "use client";
 
-import { Clock, Info, Minus, Plus, ShieldAlert, Sparkles, Trash2, X } from "lucide-react";
+import { Clock, Info, Minus, Plus, Radio, ShieldAlert, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiError, api, messageOf } from "../lib/api";
 import { clock, minutes, plural, rupees, statusLabel } from "../lib/format";
 import type { CartItem, CartView, OrderView, PreviewView } from "../lib/types";
 import { Button, Dialog, Ornament, Spice, Spinner, VegMark } from "../ui/kit";
 import { useToast } from "../ui/toast";
-import { BillCard, StatusTrack } from "./cards/OrderCards";
-import { useTwiggy } from "./twiggy";
+import { BillCard, StatusTrack, useNow } from "./cards/OrderCards";
+import { RiderMap } from "./RiderMap";
+import { useSecondsLeft, useTwiggy } from "./twiggy";
 
 /**
  * The side panel: the order on its way (if any) and the cart.
@@ -21,9 +22,10 @@ import { useTwiggy } from "./twiggy";
 /* --------------------------------- tracker -------------------------------- */
 
 function Tracker({ order }: { order: OrderView }) {
-  const { cancelOrder, dismissOrder } = useTwiggy();
+  const { cancelOrder, dismissOrder, route, connection } = useTwiggy();
   const [cancelling, setCancelling] = useState(false);
   const finished = order.status === "DELIVERED" || order.status === "CANCELLED";
+  const secondsLeft = useSecondsLeft(order, useNow());
 
   return (
     <section aria-label="Order tracking" className="panel rounded-3xl p-4">
@@ -32,6 +34,19 @@ function Tracker({ order }: { order: OrderView }) {
           <p className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.2em] text-smoke-500 uppercase">
             {!finished && <span className="size-2 animate-pulse rounded-full bg-mint-400" aria-hidden />}
             {finished ? statusLabel(order.status) : "Live order"}
+            {!finished && (
+              <span
+                className="inline-flex items-center gap-1 font-normal tracking-normal text-mint-400 normal-case"
+                title={
+                  connection === "polling"
+                    ? "The live connection could not be kept open, so the app is asking the server every few seconds."
+                    : "Updates are pushed by the server as they happen."
+                }
+              >
+                <Radio className="size-3" aria-hidden />
+                {connection === "polling" ? "checking" : "pushed live"}
+              </span>
+            )}
           </p>
           <h3 className="mt-1 truncate font-display text-xl text-brass-300">{order.restaurant.name}</h3>
           <p className="truncate text-xs text-smoke-400">
@@ -54,6 +69,12 @@ function Tracker({ order }: { order: OrderView }) {
         <StatusTrack order={order} />
       </div>
 
+      {route && order.status !== "CANCELLED" && (
+        <div className="mt-4">
+          <RiderMap route={route} delivered={order.status === "DELIVERED"} />
+        </div>
+      )}
+
       <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/6 pt-3">
         {order.status === "CANCELLED" ? (
           <p className="text-sm text-smoke-300">Cancelled. Nothing will be delivered.</p>
@@ -63,7 +84,7 @@ function Tracker({ order }: { order: OrderView }) {
           <p className="text-sm text-smoke-300">
             <span className="block text-smoke-100">{order.status_message}</span>
             <span className="font-mono text-2xl font-semibold text-brass-300 tabular-nums">
-              {clock(order.seconds_until_delivery)}
+              {clock(secondsLeft)}
             </span>{" "}
             <span className="text-xs text-smoke-500">to your door</span>
           </p>

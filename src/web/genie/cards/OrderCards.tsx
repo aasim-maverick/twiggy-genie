@@ -6,7 +6,7 @@ import { clock, minutes, rupees, statusLabel, timeOfDay } from "../../lib/format
 import { cartSignature, type Card } from "../../lib/trace";
 import type { OrderStatus, OrderView, PreviewView } from "../../lib/types";
 import { VegMark } from "../../ui/kit";
-import { useTwiggy } from "../twiggy";
+import { useSecondsLeft, useTwiggy } from "../twiggy";
 
 /** The cards about money and delivery: the bill, the second-confirmation notice, and the order. */
 
@@ -255,6 +255,7 @@ export function OrderCard({ card }: { card: Extract<Card, { kind: "order" }> }) 
   const order = live && live.order_id === card.data.order_id ? live : card.data;
   const cancelled = order.status === "CANCELLED";
   const delivered = order.status === "DELIVERED";
+  const secondsLeft = useSecondsLeft(order, useNow());
 
   return (
     <section className="panel animate-rise relative max-w-md overflow-hidden rounded-2xl p-4">
@@ -287,7 +288,7 @@ export function OrderCard({ card }: { card: Extract<Card, { kind: "order" }> }) 
             ? "Nothing will be delivered."
             : delivered
               ? "Delivered. Enjoy your meal!"
-              : `${order.status_message} Arriving in about ${clock(order.seconds_until_delivery)}.`}
+              : `${order.status_message} Arriving in about ${clock(secondsLeft)}.`}
         </span>
         <span className="flex items-center gap-3 font-mono text-xs text-smoke-500">
           <span>{order.order_id}</span>

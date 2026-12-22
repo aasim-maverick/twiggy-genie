@@ -2,7 +2,9 @@ import type {
   DishView,
   GenieMessage,
   MenuView,
+  NoteView,
   OrderView,
+  ReorderView,
   PlanCode,
   PreviewView,
   SearchView,
@@ -57,7 +59,11 @@ export type Card =
     }
   | { kind: "bill"; id: string; data: PreviewView }
   | { kind: "reconfirm"; id: string; total: number; reasons: string[]; limit: number | null }
-  | { kind: "order"; id: string; event: "placed" | "status" | "cancelled"; data: OrderView };
+  | { kind: "order"; id: string; event: "placed" | "status" | "cancelled"; data: OrderView }
+  /** The cart was refilled from memory. Says which past order it was, and what had to be left out. */
+  | { kind: "reorder"; id: string; data: ReorderView }
+  /** Genie saved or dropped something the user said about their taste. */
+  | { kind: "memory"; id: string; event: "saved" | "forgotten"; note: NoteView };
 
 export interface TurnView {
   text: string;
@@ -119,6 +125,18 @@ const TITLES: Record<string, { doing: string; done: string; refused: string }> =
   cancel_order: { doing: "Cancelling the order", done: "Cancelled the order", refused: "Did not cancel" },
   get_profile: { doing: "Reading your profile", done: "Read your profile", refused: "Could not read the profile" },
   list_orders: { doing: "Looking up past orders", done: "Looked up past orders", refused: "Could not list orders" },
+  get_preferences: {
+    doing: "Recalling what you like",
+    done: "Recalled what you like",
+    refused: "Could not recall preferences",
+  },
+  reorder: {
+    doing: "Refilling from your past order",
+    done: "Refilled from your past order",
+    refused: "Did not refill the cart",
+  },
+  remember_preference: { doing: "Making a note", done: "Made a note", refused: "Did not save that" },
+  forget_preference: { doing: "Forgetting a note", done: "Forgot a note", refused: "Did not forget" },
 };
 
 const titleFor = (tool: string, state: StepState): string => {
@@ -161,6 +179,10 @@ const CHIP: Record<string, (v: unknown) => string | null> = {
   reconfirmation_code: (v) => (v ? "second confirmation" : null),
   order_id: (v) => short(v, 6),
   reason: (v) => `“${String(v)}”`,
+  restaurant: (v) => `from ${String(v)}`,
+  text: (v) => `“${String(v)}”`,
+  kind: (v) => String(v),
+  id: (v) => short(v, 6),
 };
 
 export function chipsOf(input: unknown): string[] {
@@ -222,8 +244,14 @@ export function stepsOf(message: Pick<GenieMessage, "parts">): TraceStep[] {
 /* -------------------------------------------------------------------------- */
 
 /** Refusals that are the guardrails doing their job. They get a card of their own. */
-const GUARDRAIL_CODES = new Set(["ALLERGEN_CONFLICT", "DIET_VIOLATION", "RESTAURANT_CLOSED", "OUTSIDE_DELIVERY_AREA"]);
-const CART_TOOLS = new Set(["add_to_cart", "update_cart_item", "remove_from_cart", "clear_cart"]);
+const GUARDRAIL_CODES = new Set([
+  "ALLERGEN_CONFLICT",
+  "DIET_VIOLATION",
+  "RESTAURANT_CLOSED",
+  "OUTSIDE_DELIVERY_AREA",
+  "CANNOT_REORDER",
+]);
+const CART_TOOLS = new Set(["add_to_cart", "update_cart_item", "remove_from_cart", "clear_cart", "reorder"]);
 const BROWSE_TOOLS = new Set(["search_restaurants", "get_menu"]);
 
 export function cardsOf(steps: TraceStep[]): Card[] {
@@ -238,6 +266,7 @@ export function cardsOf(steps: TraceStep[]): Card[] {
     (s) => s.state === "ok" && (s.tool === "place_order" || s.tool === "track_order" || s.tool === "cancel_order"),
   );
   const lastReconfirm = steps.findLastIndex((s) => s.tool === "place_order" && s.code === "RECONFIRMATION_REQUIRED");
+  const lastReorder = okIndex("reorder");
   const seenBlocked = new Set<string>();
 
   steps.forEach((step, i) => {
@@ -256,7 +285,14 @@ export function cardsOf(steps: TraceStep[]): Card[] {
       const key = `${step.code}:${String(details.dish_id ?? step.summary)}`;
       if (!seenBlocked.has(key)) {
         seenBlocked.add(key);
-        const violations = Array.isArray(details.violations) ? (details.violations as Array<{ message?: string }>) : [];
+        // A refused add lists violations; a refused reorder lists every dish it had to leave out.
+        const violations = Array.isArray(details.violations)
+          ? (details.violations as Array<{ message?: string }>)
+          : Array.isArray(details.skipped)
+            ? (details.skipped as Array<{ name?: string; message?: string }>).map((s) => ({
+                message: `${s.name}: ${s.message}`,
+              }))
+            : [];
         cards.push({
           kind: "blocked",
           id: step.id,
@@ -266,6 +302,25 @@ export function cardsOf(steps: TraceStep[]): Card[] {
           alternatives: Array.isArray(details.safe_alternatives) ? (details.safe_alternatives as DishView[]) : [],
         });
       }
+    }
+
+    // Memory at work: which past order the cart was refilled from. Shown even when a bill follows,
+    // because "this is your usual" and "this dish was left out" are things the bill does not say.
+    if (i === lastReorder && data && lastPlaced < i) {
+      cards.push({ kind: "reorder", id: step.id, data: data as unknown as ReorderView });
+    }
+
+    if (
+      (step.tool === "remember_preference" || step.tool === "forget_preference") &&
+      step.state === "ok" &&
+      data?.note
+    ) {
+      cards.push({
+        kind: "memory",
+        id: step.id,
+        event: step.tool === "remember_preference" ? "saved" : "forgotten",
+        note: data.note as NoteView,
+      });
     }
 
     // The bill that is waiting for a yes: the newest preview, unless it was already placed.
@@ -326,6 +381,8 @@ const CODE_LABEL: Record<PlanCode, string> = {
   QUESTION_ALREADY_ASKED: "one question is the limit",
   FOLLOW_UP: "a reply to what Genie just showed",
   YOUR_CHOICE: "you left the choice to Genie",
+  OFFER_USUAL: "nothing to search for, so Genie offered your usual",
+  USUAL: "you asked for what you have ordered before",
   ACTIONABLE: "the request was clear enough",
 };
 

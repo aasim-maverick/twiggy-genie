@@ -316,6 +316,79 @@ describe("planTurn on the organisers' 40 sample intents (fresh conversation, emp
   });
 });
 
+describe("the usual: memory decided in code", () => {
+  const usual = { label: "2 x Mysore Masala Dosa from Chaat Hub 1", kind: "usual" as const };
+  const last = { label: "1 x Idli Sambar from Chaat Hub 1", kind: "last_order" as const };
+
+  it("plans a reorder when the user asks for what they had before, in English or Hinglish", () => {
+    for (const text of [
+      "the usual",
+      "my usual please",
+      "order my usual from Chaat Hub",
+      "same as last time",
+      "same again",
+      "reorder",
+      "repeat my last order",
+      "wahi phir se",
+      "dobara mangwa do",
+    ]) {
+      const plan = planTurn(signals({ text, repeatable: usual, hasPastOrders: true }));
+      expect(plan, text).toMatchObject({ mode: "act", code: "USUAL", allowPlaceOrder: false });
+      expect(plan.directive).toMatch(/Call reorder now.*then preview_order/);
+      expect(plan.reason).toContain("2 x Mysore Masala Dosa from Chaat Hub 1");
+    }
+  });
+
+  it("calls it the last order, not the usual, when nothing has been ordered twice", () => {
+    const plan = planTurn(signals({ text: "the usual", repeatable: last, hasPastOrders: true }));
+    expect(plan.code).toBe("USUAL");
+    expect(plan.directive).toMatch(/Call it "your last order"/);
+  });
+
+  it("still asks what they mean when there is no history to repeat", () => {
+    expect(planTurn(signals({ text: "the usual" }))).toMatchObject({ mode: "clarify", code: "NOTHING_TO_REFER_TO" });
+    expect(planTurn(signals({ text: "the usual", repeatable: null }))).toMatchObject({ mode: "clarify" });
+  });
+
+  it("offers the usual by name instead of an open question, to someone who has one", () => {
+    const plan = planTurn(signals({ text: "I'm hungry", repeatable: usual, hasPastOrders: true }));
+    expect(plan).toMatchObject({ mode: "clarify", code: "OFFER_USUAL", allowPlaceOrder: false });
+    expect(plan.directive).toContain("2 x Mysore Masala Dosa from Chaat Hub 1");
+    expect(plan.directive).toMatch(/"Your usual, <dishes> from <restaurant>, or something else today\?"/);
+    expect(planTurn(signals({ text: "I'm hungry", repeatable: last })).directive).toMatch(/"Same as last time,/);
+    // Without a history the open question stays.
+    expect(planTurn(signals({ text: "I'm hungry" })).code).toBe("NO_SPECIFICS");
+    // A specific request is acted on, history or not.
+    expect(planTurn(signals({ text: "paneer tikka", hasSpecifics: true, repeatable: usual })).code).toBe("ACTIONABLE");
+  });
+
+  it("takes yes to that offer as a request for the usual, and anything else as an answer", () => {
+    const after = { repeatable: usual, previousTurnOfferedUsual: true, previousTurnWasQuestion: true };
+    expect(planTurn(signals({ text: "yes", ...after })).code).toBe("USUAL");
+    expect(planTurn(signals({ text: "haan wahi", ...after })).code).toBe("USUAL");
+    expect(planTurn(signals({ text: "something else", ...after })).code).toBe("QUESTION_ALREADY_ASKED");
+    // A bare yes with no such offer before it is not a request for the usual.
+    expect(planTurn(signals({ text: "yes", repeatable: usual })).code).not.toBe("USUAL");
+  });
+
+  it("never lets memory open the gate: with a bill waiting, yes still means the bill and the usual needs asking for", () => {
+    const bill = { id: "cnf_1", total: 300, needsSecondConfirmation: false, reconfirmationCode: null };
+    const yes = planTurn(
+      signals({
+        text: "yes",
+        pendingPreview: bill,
+        previewJustPresented: true,
+        repeatable: usual,
+        previousTurnOfferedUsual: true,
+      }),
+    );
+    expect(yes).toMatchObject({ mode: "confirm", code: "CONFIRMED" });
+    for (const text of ["the usual", "same as last time"]) {
+      expect(planTurn(signals({ text, repeatable: usual })).allowPlaceOrder, text).toBe(false);
+    }
+  });
+});
+
 describe("reading a stated budget out of a message", () => {
   const stated = async (text: string) => readRequest(await datasetCatalogue(), text).statedMaxPrice;
 

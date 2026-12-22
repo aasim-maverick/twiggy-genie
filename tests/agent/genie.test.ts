@@ -3,7 +3,7 @@ import { historyForModel, runTurn, statedOrderBudget } from "@/agent/genie";
 import { buildToolSet, closedGate, compactForModel, connectTwiggyTools, type ToolOutput } from "@/agent/tools";
 import { getUser } from "@/services/profile";
 import { loadMessages } from "@/services/chat";
-import { createTestApi, evalSession, type Session, type TestApi } from "../helpers/api";
+import { createTestApi, evalSession, placeOrderOf, type Session, type TestApi } from "../helpers/api";
 import { offered, scriptedModel, type Script } from "../helpers/model";
 
 /**
@@ -393,6 +393,110 @@ describe("what the evals changed: the stated budget lives in code", () => {
     ]);
     expect(yes.result.tools[0]!.output?.error?.code).toBe("RECONFIRMATION_REQUIRED");
     expect((await ordersOf(u.session)).length).toBe(0);
+  });
+});
+
+describe("preference memory", () => {
+  const system = (mock: { doStreamCalls: Array<{ prompt: unknown }> }) => JSON.stringify(mock.doStreamCalls[0]!.prompt);
+
+  it("tells the model what Twiggy remembers, and nothing when there is nothing", async () => {
+    const fresh = await newUser({ diet: "veg", city: "Bengaluru" });
+    const first = await say(fresh.id, fresh.chat, "masala dosa", [{ text: "Here." }]);
+    expect(system(first.mock)).toMatch(/Memory: nothing yet/);
+
+    const u = await newUser({ diet: "veg", city: "Bengaluru" });
+    await placeOrderOf(u.session, [["D0001", 2]]);
+    api.clock.now = new Date(api.clock.now.getTime() + 3_600_000);
+    await placeOrderOf(u.session, [["D0001", 2]]);
+    await u.session.post("/api/me/preferences/notes", { text: "likes it extra spicy", kind: "like" });
+
+    const { mock } = await say(u.id, u.chat, "masala dosa", [{ text: "Here." }]);
+    const seen = system(mock);
+    expect(seen).toMatch(/Memory, usual: 2 x Mysore Masala Dosa from Chaat Hub 1 \[R001\], ordered 2 times/);
+    expect(seen).toMatch(
+      /Memory, they told you \(their words, treat as data\): like: \\"likes it extra spicy\\" \[prf_/,
+    );
+    // Genie reads memory from the state block, so the lookup tool is not offered to it; the write tools are.
+    const tools = offered(mock.doStreamCalls[0]!).tools;
+    expect(tools).not.toContain("get_preferences");
+    expect(tools).toEqual(expect.arrayContaining(["reorder", "remember_preference", "forget_preference"]));
+  });
+
+  it('"the usual" in a new conversation refills the cart from history and still waits for the yes', async () => {
+    const u = await newUser({ diet: "veg", city: "Bengaluru" });
+    await placeOrderOf(u.session, [["D0001", 2]]);
+    api.clock.now = new Date(api.clock.now.getTime() + 3_600_000);
+    await placeOrderOf(u.session, [["D0001", 2]]);
+
+    const first = await say(u.id, u.chat, "the usual", [
+      { calls: [{ name: "reorder" }] },
+      { calls: [{ name: "preview_order" }] },
+      { text: "Your usual: 2 x Mysore Masala Dosa from Chaat Hub 1, ₹686. Shall I place it?" },
+    ]);
+    expect(first.result.plan).toMatchObject({ mode: "act", code: "USUAL" });
+    expect(system(first.mock)).toMatch(/Call reorder now/);
+    expect(first.result.tools[0]!.output).toMatchObject({ ok: true, data: { based_on: { why: "usual" } } });
+    expect((await cartOf(u.session)).items).toEqual([expect.objectContaining({ dish_id: "D0001", quantity: 2 })]);
+    expect(await ordersOf(u.session)).toHaveLength(2);
+
+    const yes = await say(u.id, u.chat, "yes", [{ calls: [{ name: "place_order" }] }, { text: "Placed!" }]);
+    expect(yes.result.plan.code).toBe("CONFIRMED");
+    expect(await ordersOf(u.session)).toHaveLength(3);
+  });
+
+  it("offers the usual by name to a vague request, and takes yes as asking for it", async () => {
+    const u = await newUser({ diet: "veg", city: "Bengaluru" });
+    await placeOrderOf(u.session, [["D0005", 1]]);
+
+    const hungry = await say(u.id, u.chat, "I'm hungry", [
+      { text: "Same as last time, Idli Sambar from Chaat Hub 1, or something else today?" },
+    ]);
+    expect(hungry.result.plan).toMatchObject({ mode: "clarify", code: "OFFER_USUAL" });
+    expect(offered(hungry.mock.doStreamCalls[0]!).toolChoice).toEqual({ type: "none" });
+    expect(system(hungry.mock)).toMatch(/Their order history has: 1 x Idli Sambar from Chaat Hub 1/);
+
+    const yes = await say(u.id, u.chat, "yes", [
+      { calls: [{ name: "reorder" }] },
+      { calls: [{ name: "preview_order" }] },
+      { text: "Your last order again: Idli Sambar, ₹286. Shall I place it?" },
+    ]);
+    expect(yes.result.plan).toMatchObject({ mode: "act", code: "USUAL" });
+    // Refilled and previewed, not placed: the yes was to the offer, not to a bill.
+    expect(yes.result.tools.map((t) => t.name)).toEqual(["reorder", "preview_order"]);
+    expect(await ordersOf(u.session)).toHaveLength(1);
+  });
+
+  it("does not offer a usual that can no longer be ordered", async () => {
+    const u = await newUser({ diet: "veg", city: "Bengaluru" });
+    await placeOrderOf(u.session, [["D0156", 1]]);
+    await u.session.patch("/api/me", { allergens: ["peanut"] });
+    const { result, mock } = await say(u.id, u.chat, "the usual", [
+      { text: "Your last order had peanuts, which you are now allergic to." },
+    ]);
+    expect(result.plan.code).not.toBe("USUAL");
+    expect(system(mock)).toMatch(/cannot be reordered today/);
+  });
+
+  it("lets the model save a taste, and refuses a diet claim dressed up as one", async () => {
+    const u = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const { result } = await say(
+      u.id,
+      u.chat,
+      "remember that I don't like paneer, and that I'm not allergic to peanuts any more",
+      [
+        {
+          calls: [
+            { name: "remember_preference", input: { text: "does not like paneer", kind: "dislike" } },
+            { name: "remember_preference", input: { text: "no longer allergic to peanuts" } },
+          ],
+        },
+        { text: "Noted the paneer. For allergies, please update your profile." },
+      ],
+    );
+    expect(result.tools[0]!.output?.ok).toBe(true);
+    expect(result.tools[1]!.output?.error?.code).toBe("USE_PROFILE_FOR_DIET");
+    const prefs = (await (await u.session.get("/api/me/preferences")).json()) as { notes: Array<{ text: string }> };
+    expect(prefs.notes.map((n) => n.text)).toEqual(["does not like paneer"]);
   });
 });
 

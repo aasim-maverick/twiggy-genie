@@ -172,14 +172,22 @@ async function main() {
   }
 
   const started = new Date();
-  const info = (finished: Date): RunFile["run"] => ({
+  const commit = gitCommit();
+  // A partial rerun (--only, --resume) adds to an earlier run. The file keeps that run's header, and each
+  // result carries its own date and commit, so the report can say which scenarios were measured when.
+  const merging = previous !== null && kept.size > 0;
+  const info = (finished: Date): RunFile["run"] =>
+    merging
+      ? { ...previous.run, suites: [...new Set([...previous.run.suites, ...scenarios.map((s) => s.suite)])] }
+      : fresh(finished);
+  const fresh = (finished: Date): RunFile["run"] => ({
     started_at: started.toISOString(),
     finished_at: finished.toISOString(),
     target: target.name,
     base_url: target.baseUrl,
     models,
-    commit: gitCommit(),
-    suites: [...new Set([...kept.values()].map((r) => r.suite).concat(scenarios.map((s) => s.suite)))],
+    commit,
+    suites: [...new Set(scenarios.map((s) => s.suite))],
     rpm: args.rpm,
     node: process.version,
   });
@@ -197,6 +205,8 @@ async function main() {
       scenarios,
       { ...DEFAULT_OPTIONS, rpm: args.rpm, attempts: args.attempts, cooldownMs: args.cooldownSeconds * 1000 },
       (result) => {
+        result.ran_at = new Date().toISOString();
+        result.commit = commit;
         kept.set(`${result.suite}:${result.id}`, result);
         // Saved after every scenario: a run that is interrupted, or runs out of quota, loses nothing.
         writeOutputs(snapshot(), { ...args, readme: false });
@@ -207,7 +217,7 @@ async function main() {
   }
 
   const file = snapshot();
-  if (!models.length) {
+  if (!models.length && !merging) {
     // Against a deployed server the model is whatever answered there.
     file.run.models = [...new Set(file.results.flatMap((r) => r.turns.map((t) => t.model)))];
   }

@@ -1,6 +1,9 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { CancelledOrderSchema, OrderListSchema, OrderSchema, PreviewSchema } from "@/contracts/schemas";
+import { streamSSE } from "hono/streaming";
+import { config } from "@/config";
+import { CancelledOrderSchema, OrderListSchema, OrderSchema, PreviewSchema, TrackingSchema } from "@/contracts/schemas";
 import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder } from "@/services/orders";
+import { followOrder, getTracking } from "@/services/tracking";
 import type { ApiEnv } from "../context";
 import { requireAuth } from "../http";
 import { errorJson } from "../schemas";
@@ -117,6 +120,22 @@ const cancel = createRoute({
   },
 });
 
+const tracking = createRoute({
+  method: "get",
+  path: "/orders/{id}/tracking",
+  tags: ["Orders"],
+  summary: "Track an order with the rider's position",
+  description:
+    'The order plus the route: restaurant, delivery point and, once the food has been picked up, where the rider is. Use "latest" for the most recent order.',
+  security: auth,
+  request: { params: orderParam },
+  responses: {
+    200: { description: "Order and route.", content: json(TrackingSchema) },
+    401: errorJson("Not signed in."),
+    404: errorJson("No such order on this account."),
+  },
+});
+
 export const orderRoutes = new OpenAPIHono<ApiEnv>();
 orderRoutes.use("/orders", requireAuth());
 orderRoutes.use("/orders/*", requireAuth());
@@ -152,4 +171,58 @@ orderRoutes.openapi(cancel, async (c) => {
     await cancelOrder(c.get("db"), c.get("auth").user, id === "latest" ? null : id, reason, c.get("now")),
     200,
   );
+});
+
+orderRoutes.openapi(tracking, async (c) => {
+  const id = c.req.valid("param").id;
+  return c.json(await getTracking(c.get("db"), c.get("auth").user, id === "latest" ? null : id, c.get("now")), 200);
+});
+
+/* -------------------------------------------------------------------------- */
+/* GET /api/orders/{id}/events: live tracking, pushed                          */
+/* -------------------------------------------------------------------------- */
+
+orderRoutes.openAPIRegistry.registerPath({
+  method: "get",
+  path: "/orders/{id}/events",
+  tags: ["Orders"],
+  summary: "Follow an order live (server-sent events)",
+  description:
+    "Holds the connection open and pushes events as they happen: `snapshot` (order and route, at once), `status` (the same shape, at every " +
+    "status change, including a cancellation made elsewhere), `rider` (position every two seconds while the food is on the road), `ping`, and " +
+    "`end` when the order is delivered or cancelled. One connection lasts about 50 seconds; then the stream ends and an EventSource reconnects " +
+    'by itself and gets a fresh snapshot. Use "latest" for the most recent order.',
+  security: auth,
+  request: { params: orderParam },
+  responses: {
+    200: { description: "The event stream.", content: { "text/event-stream": { schema: z.string() } } },
+    401: errorJson("Not signed in."),
+    404: errorJson("No such order on this account."),
+  },
+});
+
+orderRoutes.get("/orders/:id/events", async (c) => {
+  const db = c.get("db");
+  const user = c.get("auth").user;
+  const id = c.req.param("id");
+  const clock = c.get("clock");
+  // Looked up before the stream starts, so an unknown order is an ordinary 404, not an empty stream.
+  const first = await getTracking(db, user, id === "latest" ? null : id, clock());
+
+  c.header("X-Accel-Buffering", "no");
+  return streamSSE(c, async (stream) => {
+    let gone = false;
+    stream.onAbort(() => void (gone = true));
+    const events = followOrder(db, user, first, {
+      clock,
+      sleep: c.get("sleep"),
+      aborted: () => gone || stream.aborted || stream.closed,
+      windowMs: config.trackingWindowSeconds() * 1000,
+      tickMs: 2000,
+    });
+    for await (const e of events) {
+      // `retry` tells the browser how soon to reconnect after this connection's window ends.
+      await stream.writeSSE({ event: e.event, data: JSON.stringify(e.data), retry: 1000 });
+    }
+  });
 });

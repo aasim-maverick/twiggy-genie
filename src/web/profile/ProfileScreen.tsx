@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, Copy, KeyRound, LogOut, PlugZap, Trash2 } from "lucide-react";
+import { ArrowLeft, BookHeart, Check, Copy, History, KeyRound, LogOut, PlugZap, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
@@ -16,12 +16,12 @@ import {
 } from "../auth/profile-fields";
 import { api, messageOf } from "../lib/api";
 import { ago, rupees, statusLabel } from "../lib/format";
-import type { OrderView, PublicToken, PublicUser } from "../lib/types";
+import type { NoteView, OrderView, PreferencesView, PublicToken, PublicUser } from "../lib/types";
 import { useSession } from "../session";
-import { Button, Field, Input, LampLoader, Ornament, Spinner, Wordmark } from "../ui/kit";
+import { Button, Field, Input, LampLoader, Ornament, Select, Spinner, Wordmark } from "../ui/kit";
 import { useToast } from "../ui/toast";
 
-/** Profile, access tokens for MCP clients, and past orders. */
+/** Profile, what Genie remembers, access tokens for MCP clients, and past orders. */
 
 export function ProfileScreen() {
   const router = useRouter();
@@ -141,9 +141,210 @@ function Profile({ user }: { user: PublicUser }) {
         </div>
       </form>
 
+      <Memory />
       <Tokens />
       <Orders />
     </main>
+  );
+}
+
+/* --------------------------------- memory --------------------------------- */
+
+const NOTE_LABEL: Record<NoteView["kind"], string> = { like: "Likes", dislike: "Avoids", note: "Note" };
+const NOTE_TONE: Record<NoteView["kind"], string> = {
+  like: "bg-mint-400/15 text-mint-400",
+  dislike: "bg-chilli-500/15 text-chilli-400",
+  note: "bg-brass-400/15 text-brass-300",
+};
+
+/**
+ * Everything Genie remembers, in one place, with a way to remove each note.
+ * Habits are worked out from the orders below every time; only the notes are stored.
+ */
+function Memory() {
+  const toast = useToast();
+  const [prefs, setPrefs] = useState<PreferencesView | null>(null);
+  const [text, setText] = useState("");
+  const [kind, setKind] = useState<NoteView["kind"]>("like");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(
+    () =>
+      api
+        .preferences()
+        .then(setPrefs)
+        .catch(() => undefined),
+    [],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setSaving(true);
+    try {
+      await api.rememberNote(text.trim(), kind);
+      setText("");
+      await load();
+    } catch (err) {
+      toast.show("error", "Not saved", messageOf(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const forget = async (note: NoteView) => {
+    try {
+      await api.forgetNote(note.id);
+      await load();
+    } catch (err) {
+      toast.show("error", "Could not forget that", messageOf(err));
+    }
+  };
+
+  const basket = prefs?.usual ?? prefs?.last_order ?? null;
+  return (
+    <Section
+      id="memory"
+      title="What Genie remembers"
+      lead="Habits are worked out from your past orders each time, never stored. Notes are things you told Genie; delete any of them here. Neither can change your diet or allergies: those are set above and enforced on every order."
+    >
+      {prefs === null ? (
+        <Spinner />
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-white/8 bg-night-900/50 p-4">
+              <p className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.2em] text-smoke-500 uppercase">
+                <History className="size-3.5" aria-hidden />
+                {prefs.usual ? "Your usual" : "Last order"}
+              </p>
+              {basket ? (
+                <>
+                  <p className="mt-1 font-display text-lg text-brass-300">{basket.restaurant.name}</p>
+                  <p className="text-sm text-smoke-300">
+                    {basket.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}
+                  </p>
+                  <p className="mt-1 text-xs text-smoke-500">
+                    {prefs.usual ? `Ordered ${basket.times_ordered} times, last ` : "Ordered "}
+                    {ago(basket.last_ordered_at)} · was {rupees(basket.total_then)}
+                  </p>
+                  {basket.problems.length > 0 && (
+                    <p className="mt-2 text-xs text-chilli-400">Today: {basket.problems.join(" ")}</p>
+                  )}
+                </>
+              ) : (
+                <p className="mt-1 text-sm text-smoke-500">Nothing yet. Order something and it will show up here.</p>
+              )}
+            </div>
+            <div className="rounded-2xl border border-white/8 bg-night-900/50 p-4">
+              <p className="text-[11px] font-semibold tracking-[0.2em] text-smoke-500 uppercase">
+                Habits from {prefs.orders_counted} {prefs.orders_counted === 1 ? "order" : "orders"}
+              </p>
+              {prefs.orders_counted === 0 ? (
+                <p className="mt-1 text-sm text-smoke-500">No pattern to see yet.</p>
+              ) : (
+                <dl className="mt-1 flex flex-col gap-1 text-sm">
+                  {prefs.favourite_dishes.length > 0 && (
+                    <div>
+                      <dt className="inline text-smoke-500">Often: </dt>
+                      <dd className="inline text-smoke-100">
+                        {prefs.favourite_dishes
+                          .slice(0, 3)
+                          .map((d) => `${d.name} (${d.times_ordered}×)`)
+                          .join(", ")}
+                      </dd>
+                    </div>
+                  )}
+                  {prefs.favourite_restaurants.length > 0 && (
+                    <div>
+                      <dt className="inline text-smoke-500">From: </dt>
+                      <dd className="inline text-smoke-100">
+                        {prefs.favourite_restaurants.map((r) => r.name).join(", ")}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="text-smoke-300">
+                    {[
+                      prefs.typical_spend !== null ? `spends about ${rupees(prefs.typical_spend)}` : "",
+                      prefs.typical_spice !== null ? `spice ${prefs.typical_spice} of 5` : "",
+                      prefs.usual_meal ? `mostly ${prefs.usual_meal}` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "More orders will sharpen this."}
+                  </div>
+                </dl>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <p className="flex items-center gap-2 text-sm font-semibold text-smoke-50">
+              <BookHeart className="size-4 text-rani-400" aria-hidden />
+              Things you told Genie
+            </p>
+            {prefs.notes.length === 0 ? (
+              <p className="mt-2 text-sm text-smoke-500">
+                Nothing yet. Tell Genie in the chat (“remember I like it extra spicy”) or add a note below.
+              </p>
+            ) : (
+              <ul className="mt-2 flex flex-col gap-2">
+                {prefs.notes.map((note) => (
+                  <li
+                    key={note.id}
+                    className="flex items-center gap-3 rounded-xl border border-white/8 bg-night-900/50 px-3 py-2"
+                  >
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${NOTE_TONE[note.kind]}`}>
+                      {NOTE_LABEL[note.kind]}
+                    </span>
+                    <span className="min-w-0 flex-1 text-sm text-smoke-100">{note.text}</span>
+                    <span className="hidden shrink-0 text-xs text-smoke-600 sm:inline">{ago(note.created_at)}</span>
+                    <button
+                      type="button"
+                      onClick={() => void forget(note)}
+                      aria-label={`Forget: ${note.text}`}
+                      className="shrink-0 cursor-pointer rounded-lg p-1.5 text-smoke-500 hover:bg-chilli-500/15 hover:text-chilli-400"
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form onSubmit={add} className="mt-3 flex flex-wrap items-end gap-2">
+              <div className="w-32">
+                <Field label="Kind">
+                  {(field) => (
+                    <Select {...field} value={kind} onChange={(e) => setKind(e.target.value as NoteView["kind"])}>
+                      <option value="like">Likes</option>
+                      <option value="dislike">Avoids</option>
+                      <option value="note">Note</option>
+                    </Select>
+                  )}
+                </Field>
+              </div>
+              <div className="min-w-48 flex-1">
+                <Field label="A taste to remember">
+                  {(field) => (
+                    <Input
+                      {...field}
+                      value={text}
+                      maxLength={140}
+                      onChange={(e) => setText(e.target.value)}
+                      placeholder="extra spicy, no paneer, filter coffee with breakfast…"
+                    />
+                  )}
+                </Field>
+              </div>
+              <Button type="submit" variant="brass" busy={saving} disabled={text.trim().length < 2}>
+                Remember
+              </Button>
+            </form>
+          </div>
+        </>
+      )}
+    </Section>
   );
 }
 
@@ -323,7 +524,29 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 function Orders() {
+  const router = useRouter();
+  const toast = useToast();
+  const [again, setAgain] = useState<string | null>(null);
   const [orders, setOrders] = useState<OrderView[] | null>(null);
+  // Refills the cart through the same checks as any add, then goes to the chat, where the cart panel shows it.
+  const orderAgain = async (order: OrderView) => {
+    setAgain(order.order_id);
+    try {
+      const result = await api.reorder({ order_id: order.order_id });
+      toast.show(
+        result.skipped.length ? "blocked" : "ok",
+        `Cart refilled from ${order.restaurant.name}`,
+        result.skipped.length
+          ? `Left out: ${result.skipped.map((s) => s.name).join(", ")}.`
+          : "Nothing is ordered until you check out.",
+      );
+      router.push("/genie");
+    } catch (err) {
+      toast.show("error", "Could not refill the cart", messageOf(err));
+    } finally {
+      setAgain(null);
+    }
+  };
   useEffect(() => {
     api
       .orders(10)
@@ -357,6 +580,10 @@ function Orders() {
                   >
                     {statusLabel(o.status)}
                   </span>
+                  <Button size="sm" variant="ghost" busy={again === o.order_id} onClick={() => void orderAgain(o)}>
+                    <RotateCcw className="size-3.5" aria-hidden />
+                    Order again
+                  </Button>
                 </div>
               </div>
             </li>

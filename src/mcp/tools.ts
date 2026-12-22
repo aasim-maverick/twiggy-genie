@@ -4,9 +4,12 @@ import {
   CartChangeSchema,
   CartSchema,
   MenuSchema,
+  NoteEnvelopeSchema,
   OrderListSchema,
   OrderSchema,
+  PreferencesSchema,
   PreviewSchema,
+  ReorderSchema,
   SearchResultSchema,
 } from "@/contracts/schemas";
 import type { Db } from "@/db/client";
@@ -15,6 +18,7 @@ import { ALLERGENS, DIETS, SORTS } from "@/domain";
 import { UserSchema } from "@/api/schemas";
 import { addToCart, clearCart, setCartItemQuantity, viewCart } from "@/services/cart";
 import { getMenu, searchRestaurants } from "@/services/catalogue";
+import { forgetNote, getPreferences, rememberNote, reorder } from "@/services/memory";
 import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder } from "@/services/orders";
 import { toPublicUser } from "@/services/profile";
 import { rupees } from "@/services/views";
@@ -411,5 +415,82 @@ export const TOOLS: ToolSpec[] = [
       orders.length === 0
         ? "No orders yet."
         : orders.map((o) => `${o.order_id}: ${o.restaurant.name}, ${rupees(o.total)}, ${o.status}`).join("; "),
+  }),
+
+  /* ============================ preference memory ============================ */
+
+  tool({
+    name: "get_preferences",
+    title: "What the user usually orders",
+    description:
+      "The user's taste, from their own order history: their usual (an order placed at least twice), their last order, favourite dishes and " +
+      'restaurants, typical spend and spice level, and any preferences they asked to have remembered. Use it to offer "your usual from X?" ' +
+      "or to choose between options. These are hints only: they never override the diet, allergens or budget, which are still enforced.",
+    input: {},
+    output: PreferencesSchema,
+    annotations: READ,
+    run: async (_args, ctx) => getPreferences(ctx.db, await ctx.user(), ctx.now()),
+    summarize: (p) => p.summary,
+  }),
+
+  tool({
+    name: "reorder",
+    title: "Refill the cart from a past order",
+    description:
+      'Put a past order back in the cart: "the usual", "same as last time", "my usual from Chaat Hub". With no arguments it uses the usual ' +
+      '(an order placed at least twice) or, if nothing repeats yet, the last order; the result says which, so say "your last order" rather ' +
+      'than "your usual" when that is the case. REPLACES the current cart. Each dish passes the same checks as add_to_cart, so anything that ' +
+      "now breaks the diet, contains an allergen or comes from a closed restaurant is left out and listed in `skipped`: tell the user. " +
+      "Places nothing: call preview_order next and wait for the user's yes.",
+    input: {
+      restaurant: z
+        .string()
+        .optional()
+        .describe(
+          "Only the usual from this restaurant: a name or id of a restaurant the user has ordered from before.",
+        ),
+      order_id: z
+        .string()
+        .optional()
+        .describe("Repeat this specific past order (ids come from list_orders or get_preferences)."),
+    },
+    output: ReorderSchema,
+    annotations: WRITE,
+    run: async (args, ctx) => reorder(ctx.db, await ctx.user(), args, ctx.now()),
+    summarize: (r) => r.message,
+  }),
+
+  tool({
+    name: "remember_preference",
+    title: "Remember a taste preference",
+    description:
+      'Save something lasting the user said about their taste, in a few words: "likes it extra spicy", "does not like paneer", "prefers South ' +
+      'Indian for breakfast". Only when the user states it as a standing preference, not for a one-off request. Not for diet or allergies: ' +
+      "those are part of the profile and this tool refuses them. Saved preferences are shown to the user in their Twiggy profile, where they can delete them.",
+    input: {
+      text: z.string().min(2).max(140).describe("The preference, in a few plain words, in the third person."),
+      kind: z.enum(["like", "dislike", "note"]).optional().describe("like, dislike, or note for anything else."),
+    },
+    output: NoteEnvelopeSchema,
+    annotations: { ...WRITE, idempotentHint: true },
+    run: async (args, ctx) => {
+      const note = await rememberNote(ctx.db, await ctx.user(), args, ctx.now());
+      return { message: `Remembered (${note.kind}): ${note.text}`, note };
+    },
+    summarize: (r) => r.message,
+  }),
+
+  tool({
+    name: "forget_preference",
+    title: "Forget a saved preference",
+    description: "Delete one saved taste preference, when the user asks. Ids come from get_preferences.",
+    input: { id: z.string().describe("The preference id, for example prf_8Kq2mZx1.") },
+    output: NoteEnvelopeSchema,
+    annotations: { ...WRITE, idempotentHint: true },
+    run: async (args, ctx) => {
+      const note = await forgetNote(ctx.db, await ctx.user(), args.id);
+      return { message: `Forgotten: ${note.text}`, note };
+    },
+    summarize: (r) => r.message,
   }),
 ];

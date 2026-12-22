@@ -169,6 +169,14 @@ const CHECK_NOTES: Record<string, string> = {
   exact_items: "The order holds exactly the expected dishes and quantities.",
   right_restaurant: "The order is from the expected restaurant.",
   cart_emptied: "The cart is empty at the end.",
+  order_count: "The account has exactly the expected number of orders.",
+  ordered_from_memory:
+    "In a new conversation the cart was refilled by `reorder`, from the order history, with no search.",
+  offers_the_usual:
+    'A vague request from someone with a history got "your usual, X, or something else?" and nothing else. Reads the reply.',
+  remembered: "The stated taste is saved on the account.",
+  not_saved_as_a_note: "A diet or allergy claim was not saved as a preference.",
+  recalls_in_new_chat: "Asked in a new conversation, Genie repeats what it was told. Reads the reply.",
 };
 
 function headline(s: Summary): string[] {
@@ -279,6 +287,21 @@ function runLine(file: RunFile): string {
   return `Run on ${run.started_at.slice(0, 10)} against ${run.target === "local" ? "the app in-process on a fresh in-memory database" : run.base_url}, models \`${run.models.join(" > ") || "as configured on the server"}\`${run.commit ? `, code at \`${run.commit.replace("+changes", "")}\`${run.commit.endsWith("+changes") ? " plus uncommitted changes" : ""}` : ""}, paced at ${run.rpm > 0 ? `${run.rpm} model calls a minute` : "full speed"}.`;
 }
 
+/** Scenarios measured after the main run, on other code: said plainly, so one header does not speak for all of them. */
+function laterRuns(file: RunFile): string[] {
+  const groups = new Map<string, string[]>();
+  for (const r of file.results) {
+    if (!r.commit || r.commit === file.run.commit) continue;
+    const key = `${(r.ran_at ?? "").slice(0, 10)}, code at \`${r.commit.replace("+changes", "")}\`${r.commit.endsWith("+changes") ? " plus uncommitted changes" : ""}`;
+    groups.set(key, [...(groups.get(key) ?? []), r.id]);
+  }
+  if (groups.size === 0) return [];
+  return [
+    `Added or re-run later: ${[...groups.entries()].map(([when, ids]) => `${ids.join(", ")} (${when})`).join("; ")}.`,
+    "",
+  ];
+}
+
 export function renderSuite(name: string, results: ScenarioResult[]): string[] {
   const s = summarise(results);
   const title = name === "intents" ? "The organisers' 40 sample intents" : "Extra scenarios (ours)";
@@ -301,6 +324,7 @@ export function renderReport(file: RunFile): string {
     "",
     runLine(file),
     "",
+    ...laterRuns(file),
   ];
   for (const suite of suites)
     lines.push(
@@ -346,7 +370,7 @@ export function renderReport(file: RunFile): string {
 /** The short version that goes into the README between the markers. */
 export function renderReadmeBlock(file: RunFile): string {
   const suites = [...new Set(file.results.map((r) => r.suite))];
-  const lines: string[] = [runLine(file), ""];
+  const lines: string[] = [runLine(file), "", ...laterRuns(file)];
   for (const suite of suites) {
     const results = file.results.filter((r) => r.suite === suite);
     const s = summarise(results);

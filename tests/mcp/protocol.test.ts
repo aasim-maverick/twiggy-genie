@@ -53,6 +53,10 @@ describe("tools/list", () => {
       "clear_cart",
       "get_profile",
       "list_orders",
+      "get_preferences",
+      "reorder",
+      "remember_preference",
+      "forget_preference",
     ]);
   });
 
@@ -95,7 +99,15 @@ describe("tools/list", () => {
   it("marks reads as read-only and the two irreversible tools as destructive", async () => {
     const { tools } = await client.listTools();
     const hints = Object.fromEntries(tools.map((t) => [t.name, t.annotations]));
-    for (const name of ["search_restaurants", "get_menu", "view_cart", "track_order", "get_profile", "list_orders"]) {
+    for (const name of [
+      "search_restaurants",
+      "get_menu",
+      "view_cart",
+      "track_order",
+      "get_profile",
+      "list_orders",
+      "get_preferences",
+    ]) {
       expect(hints[name], name).toMatchObject({ readOnlyHint: true });
     }
     expect(hints.place_order).toMatchObject({ readOnlyHint: false, destructiveHint: true });

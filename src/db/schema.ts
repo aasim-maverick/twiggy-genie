@@ -330,6 +330,32 @@ export const chatMessages = pgTable(
   (t) => [uniqueIndex("chat_messages_position_unique").on(t.conversationId, t.seq)],
 );
 
+/**
+ * Things a user has told Genie about their taste ("I don't like paneer",
+ * "always extra spicy"). Shown on the profile page, where each can be deleted.
+ *
+ * They are hints for choosing between safe options. They are NOT part of the
+ * dietary profile: diet and allergens live on `users` and are enforced in code,
+ * and nothing written here can loosen them.
+ */
+export const PREFERENCE_KINDS = ["like", "dislike", "note"] as const;
+export type PreferenceKind = (typeof PREFERENCE_KINDS)[number];
+export const preferenceKindEnum = pgEnum("preference_kind", PREFERENCE_KINDS);
+
+export const preferenceNotes = pgTable(
+  "preference_notes",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: preferenceKindEnum("kind").notNull(),
+    text: text("text").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("preference_notes_user_idx").on(t.userId, t.createdAt)],
+);
+
 export const usersRelations = relations(users, ({ many }) => ({
   tokens: many(authTokens),
 }));
@@ -353,3 +379,4 @@ export type AuthTokenRow = typeof authTokens.$inferSelect;
 export type OrderRow = typeof orders.$inferSelect;
 export type OrderItemRow = typeof orderItems.$inferSelect;
 export type OrderPreviewRow = typeof orderPreviews.$inferSelect;
+export type PreferenceNoteRow = typeof preferenceNotes.$inferSelect;

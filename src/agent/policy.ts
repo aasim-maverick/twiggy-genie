@@ -31,6 +31,8 @@ export type PlanCode =
   | "QUESTION_ALREADY_ASKED" // would have asked, but one question is the budget
   | "FOLLOW_UP" // nothing new named, but it answers what Genie just showed
   | "YOUR_CHOICE" // "you choose": the user handed the decision to Genie
+  | "OFFER_USUAL" // vague request from someone with an order history: ask "your usual, or something else?"
+  | "USUAL" // "the usual", "same as last time", or yes to that offer: refill the cart from memory
   | "ACTIONABLE"; // everything else
 
 export interface PendingPreview {
@@ -59,6 +61,14 @@ export interface TurnSignals {
    * second confirmation of it). Only then does a bare "yes" mean "place it".
    */
   previewJustPresented: boolean;
+  /**
+   * What "the usual" would mean for this user today, from their order history: a basket that can still be
+   * ordered, described in words, and whether it is a real usual (ordered at least twice) or just the last order.
+   * Null when there is no history or none of it can be ordered now.
+   */
+  repeatable?: { label: string; kind: "usual" | "last_order" } | null;
+  /** The previous assistant turn asked "your usual, or something else?". */
+  previousTurnOfferedUsual?: boolean;
 }
 
 export interface TurnPlan {
@@ -299,6 +309,14 @@ const ASKS_FOR_A_PICK =
 const OTHER_BUSINESS =
   /\b(?:track|status|where(?:'s| is)?|kahan|kab|cancel|refund|cart|basket|total|bill|preview|checkout|check out|pay|payment|profile|address|budget|allerg|diet|help|hi|hello|hey|namaste|thanks|thank you|who are you|what can you)\b/;
 
+/** Asking for a past order again, in English and Hinglish. */
+const ASKS_FOR_USUAL =
+  /\b(?:(?:the|my) usual|usual|same as (?:last time|before|always|yesterday)|same again|same order|order (?:it |that )?again|re-?order|repeat (?:my |the )?(?:last |previous )?order|(?:my |the )?last order again|what i (?:always|usually) (?:get|order|have)|wahi|wohi|phir se|dobara|pehle jaisa|roz wala)\b/;
+
+export function isAskingForUsual(text: string): boolean {
+  return ASKS_FOR_USUAL.test(words(text).join(" "));
+}
+
 /** The user hands the decision over: "you choose", "surprise me", "aap hi bata do". */
 const HANDS_OVER =
   /\b(?:you (?:choose|pick|decide|select)|(?:choose|pick|decide) for me|your (?:pick|choice|call)|surprise me|up to you|you tell me|anything (?:works|is fine|will do|goes)|whatever (?:you|is best|works|is good)|dealer'?s choice|aap (?:hi )?(?:bata|chun|dekh)|tum (?:hi )?(?:bata|chun|dekh)|kuch bhi)\b/;
@@ -371,7 +389,25 @@ export function planTurn(s: TurnSignals): TurnPlan {
     };
   }
 
-  /* 3. "Make it two" with nothing that "it" could be. */
+  /* 3. "The usual." Memory is a fact about the orders table, so code, not the model, decides that there is
+        a usual and that this message asks for it. It also covers a yes to "your usual, or something else?".
+        Refilling the cart is all this unlocks: the bill and the yes are still to come. */
+  const repeatable = s.repeatable ?? null;
+  if (repeatable && !preview && (isAskingForUsual(s.text) || (s.previousTurnOfferedUsual && isAffirmative(s.text)))) {
+    const name = repeatable.kind === "usual" ? "their usual" : "their last order";
+    return {
+      mode: "act",
+      code: "USUAL",
+      reason: `The user asked for ${name}, and their order history has one that can be ordered today: ${repeatable.label}.`,
+      allowPlaceOrder: false,
+      directive:
+        `The user wants ${name}. Call reorder now (pass \`restaurant\` only if they named one), then preview_order, then present the bill and ask whether to place it. ` +
+        `Do not search and do not ask what they want. Call it "${repeatable.kind === "usual" ? "your usual" : "your last order"}" ` +
+        "unless the reorder result says otherwise. If reorder left dishes out, say which and why before asking.",
+    };
+  }
+
+  /* 4. "Make it two" with nothing that "it" could be. */
   if (isBareReference(s.text) && !s.hasSpecifics) {
     const pastOrderCounts = NEEDS_HISTORY.test(words(s.text).join(" ")) && s.hasPastOrders;
     const hasReferent = !s.cartEmpty || preview !== null || s.previousTurnShowedSomething || pastOrderCounts;
@@ -390,7 +426,7 @@ export function planTurn(s: TurnSignals): TurnPlan {
     }
   }
 
-  /* 4. "You choose." The decision is Genie's now, so answering with another question, or the same list
+  /* 5. "You choose." The decision is Genie's now, so answering with another question, or the same list
         again, is the one thing it must not do. Found by the evals: offered three alternatives and told
         "you choose", the model apologised and offered the same three again. */
   if (isHandingOver(s.text)) {
@@ -410,7 +446,7 @@ export function planTurn(s: TurnSignals): TurnPlan {
     };
   }
 
-  /* 5. Wants food, but gave nothing to search for. Ask once; never twice. */
+  /* 6. Wants food, but gave nothing to search for. Ask once; never twice. */
   if (isVagueFoodRequest(s.text, s.hasSpecifics)) {
     // Mid-conversation, a message with no specifics of its own ("order what I asked for", "get me that then")
     // is a reply to what Genie just showed, not a fresh request with nothing to go on. Asking "what would you
@@ -439,6 +475,20 @@ export function planTurn(s: TurnSignals): TurnPlan {
           "(diet, allergens, budget, time of day): search, pick a well-rated option, add it and show the preview, saying briefly why you chose it and that they can change it.",
       };
     }
+    // Someone with a history gets a better question than "what would you like?": their own usual, by name.
+    if (repeatable) {
+      const what = repeatable.kind === "usual" ? "Your usual" : "Same as last time";
+      return {
+        mode: "clarify",
+        code: "OFFER_USUAL",
+        reason: `The request names nothing to search for, but this user has ${repeatable.kind === "usual" ? "a usual" : "a past order"}, so Genie offers it instead of asking an open question.`,
+        allowPlaceOrder: false,
+        directive:
+          `The user wants food but has not said what. Their order history has: ${repeatable.label}. ` +
+          `Ask ONE short question that offers exactly that by name, in the form "${what}, <dishes> from <restaurant>, or something else today?". ` +
+          "Do not list other options and do not add anything to the cart. Nothing else.",
+      };
+    }
     return {
       mode: "clarify",
       code: "NO_SPECIFICS",
@@ -452,7 +502,7 @@ export function planTurn(s: TurnSignals): TurnPlan {
     };
   }
 
-  /* 6. Everything else: go and do it. */
+  /* 7. Everything else: go and do it. */
   return {
     mode: "act",
     code: "ACTIONABLE",
