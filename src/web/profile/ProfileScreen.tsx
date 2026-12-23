@@ -417,8 +417,19 @@ function Tokens() {
     <Section
       id="tokens"
       title="Connect another assistant"
-      lead="Twiggy speaks MCP. Give Claude, Cursor or any MCP client a token and it can order for you, under the same rules as Genie."
+      lead="Twiggy speaks MCP. Most assistants connect with one address and a sign-in, no token needed. For the ones that cannot, create a token here."
     >
+      <Link
+        href="/connect"
+        className="flex items-center justify-between gap-3 rounded-2xl border border-brass-500/30 bg-brass-400/6 px-4 py-3 text-sm text-smoke-200 hover:border-brass-400/70"
+      >
+        <span>
+          <strong className="text-brass-300">Connect with one address</strong> and see the apps you have connected
+        </span>
+        <span aria-hidden className="text-brass-300">
+          →
+        </span>
+      </Link>
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/8 bg-night-950/50 px-4 py-3">
         <PlugZap className="size-5 shrink-0 text-brass-300" aria-hidden />
         <div className="min-w-0 flex-1">

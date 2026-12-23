@@ -15,9 +15,9 @@ const PIECES = [
   {
     icon: PlugZap,
     title: "Twiggy MCP server",
-    body: "The same catalogue, cart and orders as typed tools at /mcp. Connect Claude, Cursor or any MCP client with a personal token.",
-    href: "/profile#tokens",
-    link: "Get a token",
+    body: "The same catalogue, cart and orders as typed tools at /mcp. Paste one address into Claude, ChatGPT or Cursor, sign in, approve: no token to copy.",
+    href: "/connect",
+    link: "Connect your assistant",
   },
   {
     icon: Bot,
@@ -41,6 +41,9 @@ export default function Home() {
       <header className="flex items-center justify-between gap-4">
         <Wordmark />
         <nav className="flex items-center gap-1 text-sm">
+          <Link href="/connect" className="rounded-lg px-3 py-2 text-smoke-300 hover:bg-white/5 hover:text-smoke-50">
+            Connect
+          </Link>
           <Link href="/api/docs" className="rounded-lg px-3 py-2 text-smoke-300 hover:bg-white/5 hover:text-smoke-50">
             API
           </Link>

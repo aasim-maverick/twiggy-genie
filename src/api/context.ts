@@ -2,6 +2,7 @@ import type { ResolvedModel } from "@/agent/model";
 import type { Db } from "@/db/client";
 import type { AuthContext } from "@/services/auth";
 import type { WeatherProvider } from "@/services/suggestions";
+import type { ClientDocumentFetcher } from "@/services/security/client-document";
 import type { Transcriber } from "@/services/transcribe";
 
 /** What the API needs from the outside world. Tests pass an in-memory database and a fixed clock. */
@@ -16,6 +17,8 @@ export interface ApiDeps {
   weather?: WeatherProvider;
   /** Tests inject the speech-to-text function. Production asks the language model. */
   transcriber?: Transcriber;
+  /** Tests inject how an OAuth client's metadata document is fetched. Production fetches it, fenced in. */
+  clientDocuments?: ClientDocumentFetcher;
 }
 
 export type ApiEnv = {
@@ -30,5 +33,6 @@ export type ApiEnv = {
     sleep: (ms: number) => Promise<unknown>;
     weather: WeatherProvider;
     transcriber: Transcriber | undefined;
+    clientDocuments: ClientDocumentFetcher;
   };
 };

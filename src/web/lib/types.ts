@@ -14,6 +14,7 @@ export type { MenuView } from "@/services/catalogue";
 export type { ConversationSummary } from "@/services/chat";
 export type { GroupInviteView, GroupPreviewView, GroupSummaryView, GroupView } from "@/services/groups";
 export type { NoteView, PreferencesView, ReorderView } from "@/services/memory";
+export type { ConnectionView } from "@/services/oauth";
 export type { OrderView, PreviewView } from "@/services/orders";
 export type { SuggestionsView } from "@/services/suggestions";
 export type { TrackingView } from "@/services/tracking";

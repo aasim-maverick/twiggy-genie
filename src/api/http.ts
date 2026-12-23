@@ -145,11 +145,13 @@ export const optionalAuth: MiddlewareHandler<ApiEnv> = async (c, next) => {
  *  2. JSON bodies need a Content-Type that plain HTML forms cannot send;
  *  3. this check: when a browser tells us the Origin of a state-changing
  *     request, it must be our own.
- * Exempt: requests carrying a bearer token (they do not rely on cookies) and
- * the public eval-token endpoint, which is open to any origin by design and
- * never reads a cookie.
+ * Exempt: requests carrying a bearer token (they do not rely on cookies), the
+ * public eval-token endpoint, and the three OAuth endpoints that apps call
+ * (register, token, revoke). Those are open to any origin by design and never
+ * read a cookie. The consent decision is NOT exempt: it is the one place where
+ * a forged request would hand a stranger access.
  */
-const PUBLIC_CROSS_ORIGIN_PATHS = /^\/api\/eval\//;
+const PUBLIC_CROSS_ORIGIN_PATHS = /^\/api\/(?:eval\/|oauth\/(?:register|token|revoke)$)/;
 
 export const sameOriginForCookies: MiddlewareHandler<ApiEnv> = async (c, next) => {
   const unsafe = !["GET", "HEAD", "OPTIONS"].includes(c.req.method);

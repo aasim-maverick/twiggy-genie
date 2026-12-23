@@ -31,6 +31,7 @@ Twiggy is a food delivery app in 6 Indian cities. This repository contains three
 | Preference memory ("your usual?") and live tracking pushed into the chat, with a rider map | done |
 | Voice ordering (speech in and out), Hindi and Hinglish, suggestions from the time of day and the weather | done |
 | Group orders: friends add to one shared cart from a link, live | done |
+| OAuth 2.1 for the MCP server: paste one address into Claude, ChatGPT or Cursor, sign in, approve | done |
 
 ## Run it
 
@@ -77,7 +78,61 @@ Use the token as `Authorization: Bearer <token>`. Real users get the same kind o
 
 ## Connect an AI assistant (MCP)
 
-The MCP server is at **`/mcp`**: Streamable HTTP, stateless, authenticated with `Authorization: Bearer <token>` on every request. Use a test token from `POST /api/eval/token` (above) or a personal token from `POST /api/me/tokens`.
+The MCP server is at **`/mcp`**: Streamable HTTP, stateless, authenticated with `Authorization: Bearer <token>` on every request. There are three ways to get that token:
+
+| Who | How |
+|---|---|
+| The organisers' tests | `POST /api/eval/token` (above). Unchanged by anything below. |
+| A person with an assistant that supports MCP sign-in (Claude, ChatGPT, Cursor, VS Code, Claude Code) | **OAuth**: give the assistant the `/mcp` address and nothing else. It sends you to Twiggy to sign in and approve. See [Connect with one address](#connect-with-one-address-oauth-21). |
+| A client that cannot do that | A personal access token from the profile page or `POST /api/me/tokens`, pasted into the client's config. |
+
+### Connect with one address (OAuth 2.1)
+
+Open **`/connect`** on the running site for copy-ready instructions per client. The short version:
+
+```bash
+claude mcp add --transport http twiggy http://localhost:3000/mcp      # Claude Code; then /mcp to sign in
+```
+
+```json
+{ "mcpServers": { "twiggy": { "url": "http://localhost:3000/mcp" } } }
+```
+
+(Cursor, in `.cursor/mcp.json`. In Claude or ChatGPT, add a custom connector and paste the address of the deployed site.)
+
+To watch the whole exchange from a terminal, with the official MCP SDK's client doing every step:
+
+```bash
+pnpm oauth:connect http://localhost:3000/mcp     # prints a link; open it, sign in, tap Allow
+```
+
+What happens, and where each step is served:
+
+| Step | Endpoint |
+|---|---|
+| 1. The assistant calls `/mcp` with no token and gets `401` with a pointer to the discovery document | `WWW-Authenticate: Bearer ... resource_metadata="..."` |
+| 2. It reads who issues tokens for `/mcp` (RFC 9728) | `GET /.well-known/oauth-protected-resource/mcp` |
+| 3. It reads the authorization server's endpoints (RFC 8414) | `GET /.well-known/oauth-authorization-server` |
+| 4. It introduces itself (RFC 7591), or uses a URL to its own metadata document as its client id | `POST /api/oauth/register` |
+| 5. It sends your browser to the consent page with a PKCE challenge | `GET /oauth/authorize` |
+| 6. You sign in and tap Allow; the browser returns to the assistant with a one-time code | `POST /api/oauth/authorize/decision` (session cookie, same origin only) |
+| 7. It exchanges the code and its PKCE verifier for tokens | `POST /api/oauth/token` |
+| 8. It calls `/mcp` with the access token, and renews it when it runs out | `POST /api/oauth/token` with `grant_type=refresh_token` |
+
+How it is kept safe:
+
+| Risk | What stops it |
+|---|---|
+| An app calls itself "Claude" | Registration is open, so a name proves nothing. The consent page shows the name as a claim and, more prominently, the address the user will be sent back to, which is the part the server verified. Approval is never automatic: every connection is an explicit click. |
+| A code is stolen on its way back to the app | PKCE (S256) is mandatory: the code is useless without a secret that never left the app. Codes last two minutes and work once; a second use ends the connection the first use created. |
+| A code or error is sent to an attacker's address | Redirect addresses are matched exactly against what the app registered (only the port of a `localhost` address may differ). Until the app and its address are verified, errors are shown on Twiggy and the user is sent nowhere. `javascript:`, `data:` and similar schemes can never be registered. |
+| Another website clicks Allow for you | The decision needs the session cookie, a JSON body and the site's own `Origin`; the consent page refuses to be framed. Access tokens cannot approve anything. |
+| A token leaks | Access tokens last one hour. Refresh tokens are replaced at every use; an old one coming back means two parties hold the chain, so the whole connection is ended and the user approves again. Only hashes are stored. |
+| A token is used somewhere it was not meant for | An OAuth access token is accepted at `/mcp` and nowhere else: the REST API under `/api` rejects it, so it cannot edit the profile, mint tokens or approve other apps. It can do exactly what the MCP tools can do, and those have no way to change an address, a diet or an allergen. |
+| The server is tricked into fetching an internal address (client metadata documents) | Only `https` URLs with a real host name; the name must resolve to public addresses only; no redirects; four seconds; 64 KB. |
+| The user changes their mind | `/connect` lists connected apps. Disconnect ends access at that instant, and apps can hand tokens back themselves (RFC 7009). |
+
+### With a token
 
 **MCP Inspector** (the reference client), browser UI:
 
@@ -175,6 +230,8 @@ Genie orders through the same MCP tools as any other assistant. What makes it tr
 - **Memory**: a "Your usual" card on the empty chat, a "From memory" card when the cart is refilled from a past order (with anything that had to be left out, and why), and a note with Undo whenever Genie saves something you said about your taste.
 - Conversations are stored on the server and listed in the sidebar. Works on a phone: the sidebar and the cart become drawers.
 - `/profile`: diet, allergens, budget, address; **what Genie remembers** (your usual, your habits, and every saved note with a delete button); **access tokens for MCP clients** (shown once, with a ready-to-paste config); past orders, each with Order again.
+- `/connect`: how to bring your own assistant (one address, per-client steps), and the apps you have connected, each with a Disconnect button.
+- `/oauth/authorize`: the consent page an assistant sends you to. It shows who is asking, where you will be sent back to, what the assistant will and will never be able to do, and Allow / Don't allow.
 - `/signup`, `/login`, and the guest pass (`POST /api/auth/guest`).
 
 ### From the terminal
@@ -447,11 +504,11 @@ With the server running, open `/api/docs` for the interactive reference, or fetc
 - `src/domain`: pure, fully tested rules. Diet and allergen checks, delivery ETA (prep time plus distance-based travel), opening hours, and a sanitiser that quarantines prompt injections found in restaurant descriptions.
 - `src/db`: Postgres schema (Drizzle), migrations, and an idempotent, validated seed from `data/`.
 - `src/domain` also holds the search engine, the order lifecycle and the budget rules, all pure.
-- `src/services`: sign-up and login (scrypt password hashing), sessions and access tokens (stored only as hashes), profiles, a Postgres-backed rate limiter, the catalogue, the cart and orders, preference memory and reorder, live tracking, suggestions, voice transcription, and group orders.
+- `src/services`: sign-up and login (scrypt password hashing), sessions and access tokens (stored only as hashes), profiles, a Postgres-backed rate limiter, the catalogue, the cart and orders, preference memory and reorder, live tracking, suggestions, voice transcription, group orders, and the OAuth 2.1 authorization server for `/mcp`.
 - `src/contracts`: Zod schemas of every response, shared by the REST docs and the MCP tools, and checked against the code at compile time.
 - `src/agent`: Genie. The turn policy, the confirmation gate over the MCP tools, the prompt, the model fallback chain and the turn loop.
 - `src/mcp`: the MCP server. A tool catalogue whose handlers are single calls into the services, a per-user server factory, and the stateless `/mcp` endpoint.
 - `src/api`: the Commerce API on Hono, mounted under `/api`, with OpenAPI generated from the same Zod schemas that validate requests.
 - `src/web` and `src/app`: the web app. Pages are static shells; everything live comes from the REST API in the browser. The logic that turns a streamed reply into trace rows and cards (`src/web/lib/trace.ts`) is pure and tested.
 - `evals`: the eval script. Scenarios, a simulated user, an HTTP client, an independent answer key, code graders and the report generator.
-- `tests`: Vitest suite running against real in-memory Postgres, 769 tests, including an official MCP client driving `/mcp` end to end, a scripted model that tries to order without consent, the rules that decide what the chat shows, a whole delivery streamed over server-sent events in milliseconds, and the eval graders themselves.
+- `tests`: Vitest suite running against real in-memory Postgres, 811 tests, including an official MCP client driving `/mcp` end to end, the same client connecting through OAuth knowing only the `/mcp` address, a scripted model that tries to order without consent, the rules that decide what the chat shows, a whole delivery streamed over server-sent events in milliseconds, and the eval graders themselves.

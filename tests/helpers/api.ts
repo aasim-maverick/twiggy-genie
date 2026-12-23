@@ -1,5 +1,6 @@
 import type { ResolvedModel } from "@/agent/model";
 import { createApi } from "@/api/app";
+import type { ClientDocumentFetcher } from "@/services/security/client-document";
 import type { WeatherProvider } from "@/services/suggestions";
 import type { Transcriber } from "@/services/transcribe";
 import { createTestDb, type TestDb } from "./db";
@@ -9,6 +10,8 @@ export interface TestApi {
   /** Mutable clock: tests move time forward by assigning `clock.now`. */
   clock: { now: Date };
   call: (method: string, path: string, opts?: CallOptions) => Promise<Response>;
+  /** The API as a plain fetch function, for clients that bring their own requests. */
+  fetch: (request: Request) => Promise<Response>;
   close: () => Promise<void>;
   /** The weather this API was built with, so the MCP helper can serve the same. */
   weather?: WeatherProvider;
@@ -29,6 +32,7 @@ export async function createTestApi(
     sleep?: (ms: number, clock: { now: Date }) => Promise<unknown>;
     weather?: WeatherProvider;
     transcriber?: Transcriber;
+    clientDocuments?: ClientDocumentFetcher;
   } = {},
 ): Promise<TestApi> {
   const t = await createTestDb();
@@ -40,6 +44,7 @@ export async function createTestApi(
     sleep: options.sleep ? (ms) => options.sleep!(ms, clock) : undefined,
     weather: options.weather,
     transcriber: options.transcriber,
+    clientDocuments: options.clientDocuments,
   });
 
   const call: TestApi["call"] = (method, path, opts = {}) => {
@@ -54,7 +59,8 @@ export async function createTestApi(
     return Promise.resolve(app.request(`http://twiggy.test${path}`, { method, headers, body }));
   };
 
-  return { t, clock, call, close: () => t.close(), weather: options.weather };
+  const fetch: TestApi["fetch"] = (request) => Promise.resolve(app.request(request));
+  return { t, clock, call, fetch, close: () => t.close(), weather: options.weather };
 }
 
 /** Pulls "name=value" for the session cookie out of a Set-Cookie header. */

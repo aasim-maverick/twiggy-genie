@@ -77,4 +77,10 @@ export const RATE_LIMITS = {
   chatPerUser: { limit: 30, windowSeconds: 60 },
   /** Per user on voice transcription: each recording is one model call. */
   voicePerUser: { limit: 20, windowSeconds: 60 },
+  /** OAuth client registration is open to anyone, and an assistant's servers register for many users from few addresses. */
+  oauthRegisterPerIp: { limit: 120, windowSeconds: 60 * 60 },
+  oauthTokenPerIp: { limit: 300, windowSeconds: 60 },
+  /** Checking an authorization request may fetch an app's metadata document. */
+  oauthAuthorizePerIp: { limit: 60, windowSeconds: 60 },
+  oauthDecisionPerUser: { limit: 30, windowSeconds: 60 },
 } satisfies Record<string, RateLimitRule>;

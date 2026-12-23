@@ -465,3 +465,96 @@ export type OrderItemRow = typeof orderItems.$inferSelect;
 export type OrderPreviewRow = typeof orderPreviews.$inferSelect;
 export type PreferenceNoteRow = typeof preferenceNotes.$inferSelect;
 export type GroupOrderRow = typeof groupOrders.$inferSelect;
+
+/* -------------------------------------------------------------------------- */
+/* OAuth 2.1: letting an assistant connect to /mcp without pasting a token     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * An application that may ask a user for access (Claude, ChatGPT, Cursor...).
+ *
+ * Two ways in. `registered`: the app registered itself (RFC 7591) and we chose
+ * its id. `document`: its id IS an https URL where it publishes its own
+ * metadata, which we fetched and keep a copy of.
+ */
+export const OAUTH_CLIENT_KINDS = ["registered", "document"] as const;
+export type OAuthClientKind = (typeof OAUTH_CLIENT_KINDS)[number];
+
+export const oauthClients = pgTable("oauth_clients", {
+  id: text("id").primaryKey(),
+  kind: text("kind").$type<OAuthClientKind>().notNull(),
+  /** What the app calls itself. Chosen by the app, so never trusted on its own: the consent page also shows where it sends the user back. */
+  name: text("name").notNull(),
+  /** Where the user may be sent back with the code. Matched exactly. */
+  redirectUris: text("redirect_uris").array().notNull(),
+  /** "none" for public clients (they prove themselves with PKCE), or a client secret. */
+  authMethod: text("auth_method").notNull().default("none"),
+  /** SHA-256 of the client secret, for confidential clients. */
+  secretHash: text("secret_hash"),
+  clientUri: text("client_uri"),
+  createdAt: timestamptz("created_at").notNull().defaultNow(),
+  /** For `document` clients: when the copy was last fetched. */
+  fetchedAt: timestamptz("fetched_at"),
+});
+
+/** One user's approval of one app: the thing shown under "connected apps" and the thing a user revokes. */
+export const oauthGrants = pgTable(
+  "oauth_grants",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oauthClients.id, { onDelete: "cascade" }),
+    scope: text("scope").notNull(),
+    /** The resource the tokens are for: this server's /mcp address. */
+    resource: text("resource").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    lastUsedAt: timestamptz("last_used_at"),
+    revokedAt: timestamptz("revoked_at"),
+  },
+  (t) => [index("oauth_grants_user_idx").on(t.userId)],
+);
+
+/** A one-time authorization code, valid for two minutes, bound to the app, its redirect address and its PKCE challenge. */
+export const oauthCodes = pgTable("oauth_codes", {
+  codeHash: text("code_hash").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  clientId: text("client_id")
+    .notNull()
+    .references(() => oauthClients.id, { onDelete: "cascade" }),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  scope: text("scope").notNull(),
+  resource: text("resource").notNull(),
+  createdAt: timestamptz("created_at").notNull().defaultNow(),
+  expiresAt: timestamptz("expires_at").notNull(),
+  usedAt: timestamptz("used_at"),
+  /** Set when the code is exchanged, so a second use of the code can revoke what the first one created. */
+  grantId: text("grant_id"),
+});
+
+/** Access tokens (one hour) and refresh tokens (rotated on every use) of a grant. Only hashes are stored. */
+export const oauthTokens = pgTable(
+  "oauth_tokens",
+  {
+    id: text("id").primaryKey(),
+    grantId: text("grant_id")
+      .notNull()
+      .references(() => oauthGrants.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"access" | "refresh">().notNull(),
+    tokenHash: text("token_hash").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    expiresAt: timestamptz("expires_at").notNull(),
+    /** Refresh tokens only: when it was exchanged for a new pair. A second use after that is a theft signal. */
+    usedAt: timestamptz("used_at"),
+  },
+  (t) => [uniqueIndex("oauth_tokens_hash_unique").on(t.tokenHash), index("oauth_tokens_grant_idx").on(t.grantId)],
+);
+
+export type OAuthClientRow = typeof oauthClients.$inferSelect;
+export type OAuthGrantRow = typeof oauthGrants.$inferSelect;

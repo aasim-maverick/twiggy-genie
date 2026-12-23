@@ -2,6 +2,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { Scalar } from "@scalar/hono-api-reference";
 import { secureHeaders } from "hono/secure-headers";
 import { badRequest } from "@/services/errors";
+import { fetchClientDocument } from "@/services/security/client-document";
 import { defaultWeather } from "@/services/suggestions";
 import type { ApiDeps, ApiEnv } from "./context";
 import { errorResponse, sameOriginForCookies, sessionCookieName } from "./http";
@@ -14,6 +15,7 @@ import { groupRoutes } from "./routes/groups";
 import { meRoutes } from "./routes/me";
 import { memoryRoutes } from "./routes/memory";
 import { metaRoutes } from "./routes/meta";
+import { oauthRoutes } from "./routes/oauth";
 import { orderRoutes } from "./routes/orders";
 import { voiceRoutes } from "./routes/voice";
 
@@ -50,6 +52,7 @@ export function createApi(deps: ApiDeps) {
     c.set("sleep", deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))));
     c.set("weather", deps.weather ?? defaultWeather());
     c.set("transcriber", deps.transcriber);
+    c.set("clientDocuments", deps.clientDocuments ?? ((url) => fetchClientDocument(url)));
     if (deps.genieModel) c.set("genieModel", deps.genieModel());
     await next();
   });
@@ -68,11 +71,14 @@ export function createApi(deps: ApiDeps) {
   app.route("/", chatRoutes);
   app.route("/", voiceRoutes);
   app.route("/", groupRoutes);
+  app.route("/", oauthRoutes);
 
   app.openAPIRegistry.registerComponent("securitySchemes", "bearerAuth", {
     type: "http",
     scheme: "bearer",
-    description: "A personal access token (twg_pat_...) or an eval token (twg_eval_...).",
+    description:
+      "A personal access token (twg_pat_...) or an eval token (twg_eval_...). OAuth access tokens (twg_oat_...) are " +
+      "accepted at /mcp only, never here.",
   });
   app.openAPIRegistry.registerComponent("securitySchemes", "cookieAuth", {
     type: "apiKey",
@@ -85,7 +91,7 @@ export function createApi(deps: ApiDeps) {
     openapi: "3.1.0",
     info: {
       title: "Twiggy Commerce API",
-      version: "0.6.0",
+      version: "0.7.0",
       description:
         "Restaurants, menus, carts and orders for Twiggy, the food delivery app behind Genie. " +
         "The same service layer powers the MCP server at /mcp.",
@@ -104,6 +110,12 @@ export function createApi(deps: ApiDeps) {
       {
         name: "Genie",
         description: "Twiggy's own chat agent. It orders through the same MCP tools as any other assistant.",
+      },
+      {
+        name: "OAuth",
+        description:
+          "OAuth 2.1 for MCP clients: discovery at /.well-known/oauth-authorization-server, registration, PKCE, " +
+          "rotating refresh tokens, and the user's list of connected apps.",
       },
       { name: "Meta" },
     ],

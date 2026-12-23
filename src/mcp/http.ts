@@ -1,6 +1,7 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { Db } from "@/db/client";
 import { authenticate } from "@/services/auth";
+import { authenticateAccessToken, OAUTH_SCOPE } from "@/services/oauth";
 import { getUser } from "@/services/profile";
 import { AppError } from "@/services/errors";
 import { enforceRateLimit, RATE_LIMITS } from "@/services/rate-limit";
@@ -17,6 +18,9 @@ export interface McpHttpDeps {
 
 /**
  * The remote MCP endpoint (Streamable HTTP), mounted at /mcp.
+ *
+ * Who may call: see the three kinds of token below. An OAuth access token is
+ * accepted here and only here; the REST API under /api does not take it.
  *
  * Stateless by design: every POST is authenticated on its own, gets a fresh
  * server instance bound to that user, and is answered with plain JSON. There
@@ -98,15 +102,25 @@ export async function handleMcpRequest(request: Request, deps: McpHttpDeps): Pro
   const db = await deps.db();
 
   /* ---- who is calling? Every request, including initialize, must carry a valid token. ---- */
-  const auth = await authenticate(db, bearerOf(request), ["api", "eval"], now);
+  // Three kinds of token open this door: an eval token, a personal access token, or an access token an
+  // assistant obtained through OAuth. Each is looked up by its own code, in its own table.
+  const bearer = bearerOf(request);
+  const origin = publicOrigin(request);
+  const auth =
+    (await authenticate(db, bearer, ["api", "eval"], now)) ?? (await authenticateAccessToken(db, bearer, now));
   if (!auth) {
+    // The last part is how an assistant that has no token yet finds out how to get one (RFC 9728).
+    const discovery = origin
+      ? `, resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${OAUTH_SCOPE}"`
+      : "";
     return rpcError(
       401,
       -32001,
-      "Unauthorized. Send 'Authorization: Bearer <token>'. Get a test token from POST /api/eval/token, or create one in your Twiggy account.",
+      "Unauthorized. Send 'Authorization: Bearer <token>'. Get a test token from POST /api/eval/token, create one in your Twiggy account, or connect with OAuth.",
       {
         "WWW-Authenticate":
-          'Bearer realm="Twiggy MCP", error="invalid_token", error_description="A valid Twiggy access token is required"',
+          'Bearer realm="Twiggy MCP", error="invalid_token", error_description="A valid Twiggy access token is required"' +
+          discovery,
       },
     );
   }
@@ -148,7 +162,7 @@ export async function handleMcpRequest(request: Request, deps: McpHttpDeps): Pro
     },
     now: () => deps.now?.() ?? new Date(),
     weather: deps.weather,
-    origin: publicOrigin(request),
+    origin,
   });
 
   const transport = new WebStandardStreamableHTTPServerTransport({
@@ -160,7 +174,7 @@ export async function handleMcpRequest(request: Request, deps: McpHttpDeps): Pro
     await server.connect(transport);
     const response = await transport.handleRequest(request, {
       parsedBody: normalizeBody(body),
-      authInfo: { token: "redacted", clientId: userId, scopes: ["order"] },
+      authInfo: { token: "redacted", clientId: userId, scopes: [OAUTH_SCOPE] },
     });
     return withCors(response);
   } catch (err) {

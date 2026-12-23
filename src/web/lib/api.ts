@@ -1,4 +1,6 @@
+import type { AuthorizationReview } from "./connect";
 import type {
+  ConnectionView,
   GroupInviteView,
   GroupPreviewView,
   GroupSummaryView,
@@ -100,6 +102,14 @@ export const api = {
   createToken: (name: string) =>
     request<{ token: string; details: PublicToken }>("POST", "/api/me/tokens", name ? { name } : {}),
   revokeToken: (id: string) => request<void>("DELETE", `/api/me/tokens/${encodeURIComponent(id)}`),
+
+  /* assistants connected with OAuth */
+  reviewAuthorization: (params: Record<string, string>) =>
+    request<AuthorizationReview>("GET", `/api/oauth/authorize/request?${new URLSearchParams(params)}`),
+  decideAuthorization: (approve: boolean, params: Record<string, string>) =>
+    request<{ redirect_to: string }>("POST", "/api/oauth/authorize/decision", { approve, request: params }),
+  connections: () => request<{ connections: ConnectionView[]; mcp_url: string }>("GET", "/api/me/connections"),
+  disconnect: (id: string) => request<void>("DELETE", `/api/me/connections/${encodeURIComponent(id)}`),
 
   /* cart */
   cart: () => request<CartView>("GET", "/api/cart"),
