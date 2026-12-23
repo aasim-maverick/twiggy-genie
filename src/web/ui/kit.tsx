@@ -171,10 +171,12 @@ export function Spice({ level, className = "" }: { level: number; className?: st
 
 export function Wordmark({ href = "/", compact = false }: { href?: string; compact?: boolean }) {
   return (
-    <Link href={href} className="group inline-flex items-center gap-2.5" aria-label="Twiggy Genie, home">
-      <Lamp className={compact ? "h-7 w-8" : "h-9 w-10"} />
+    <Link href={href} className="group inline-flex min-w-0 items-center gap-2.5" aria-label="Twiggy Genie, home">
+      <Lamp className={`shrink-0 ${compact ? "h-7 w-8" : "h-9 w-10"}`} />
       <span className="flex flex-col leading-none">
-        <span className={`font-display text-brass-shine ${compact ? "text-xl" : "text-2xl"}`}>Twiggy Genie</span>
+        <span className={`font-display whitespace-nowrap text-brass-shine ${compact ? "text-xl" : "text-2xl"}`}>
+          Twiggy Genie
+        </span>
         {!compact && (
           <span className="mt-1 text-[10px] font-semibold tracking-[0.28em] text-smoke-500 uppercase">
             Aapka hukum, humari delivery

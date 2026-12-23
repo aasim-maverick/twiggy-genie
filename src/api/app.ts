@@ -91,7 +91,7 @@ export function createApi(deps: ApiDeps) {
     openapi: "3.1.0",
     info: {
       title: "Twiggy Commerce API",
-      version: "0.7.0",
+      version: "1.0.0",
       description:
         "Restaurants, menus, carts and orders for Twiggy, the food delivery app behind Genie. " +
         "The same service layer powers the MCP server at /mcp.",

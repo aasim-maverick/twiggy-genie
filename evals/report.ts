@@ -230,7 +230,7 @@ function checksTable(s: Summary): string[] {
   const title: Record<CheckGroup, string> = {
     expect: "From the intents' `expect`",
     safety: "Safety, every scenario",
-    ours: "Ours, stricter",
+    ours: "Mine, stricter",
   };
   return [
     "| Check | Source | Passed | What it means |",
@@ -308,7 +308,7 @@ function laterRuns(file: RunFile): string[] {
 
 export function renderSuite(name: string, results: ScenarioResult[]): string[] {
   const s = summarise(results);
-  const title = name === "intents" ? "The organisers' 40 sample intents" : "Extra scenarios (ours)";
+  const title = name === "intents" ? "The organisers' 40 sample intents" : "Extra scenarios (my own)";
   const lines = [`## ${title}`, "", ...headline(s), ""];
   if (s.by_kind.length > 1) {
     lines.push(`By shape: ${s.by_kind.map((k) => `${k.kind} ${k.passed} of ${k.completed}`).join(", ")}.`, "");
@@ -379,7 +379,7 @@ export function renderReadmeBlock(file: RunFile): string {
     const results = file.results.filter((r) => r.suite === suite);
     const s = summarise(results);
     lines.push(
-      `**${suite === "intents" ? "The organisers' 40 sample intents" : "Extra scenarios (ours)"}**`,
+      `**${suite === "intents" ? "The organisers' 40 sample intents" : "Extra scenarios (my own)"}**`,
       "",
       ...headline(s),
       "",

@@ -1,6 +1,6 @@
 {
   "name": "twiggy-genie",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Twiggy Genie: order food from any AI assistant over MCP. Commerce API, MCP server and the Genie web agent.",
   "scripts": {

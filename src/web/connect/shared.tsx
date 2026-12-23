@@ -9,10 +9,10 @@ import { Button, Wordmark } from "@/web/ui/kit";
 export function Shell({ children, back = true }: { children: ReactNode; back?: boolean }) {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 py-5 sm:px-6">
-      <header className="flex items-center justify-between">
+      <header className="flex items-center justify-between gap-3">
         <Wordmark href="/" />
         {back && (
-          <Link href="/genie" className="text-sm text-smoke-400 hover:text-brass-300">
+          <Link href="/genie" className="shrink-0 text-sm whitespace-nowrap text-smoke-400 hover:text-brass-300">
             Open Genie
           </Link>
         )}

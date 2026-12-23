@@ -1,4 +1,4 @@
-import { BookOpen, Bot, PlugZap, ShieldCheck, Sparkles, Store } from "lucide-react";
+import { BookOpen, Bot, CodeXml, PlugZap, ShieldCheck, Sparkles, Store } from "lucide-react";
 import Link from "next/link";
 import { Lamp } from "@/web/brand/Lamp";
 import { GuestEntrance, HeroActions } from "@/web/landing/Hero";
@@ -35,19 +35,21 @@ const PROMISES = [
   ["Menus cannot give orders", "Text planted in restaurant descriptions is stripped before any assistant reads it."],
 ];
 
+const NAV_LINK = "rounded-lg px-2 py-2 text-smoke-300 hover:bg-white/5 hover:text-smoke-50 sm:px-3";
+
 export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-16 px-5 py-8 sm:gap-20">
       <header className="flex items-center justify-between gap-4">
         <Wordmark />
-        <nav className="flex items-center gap-1 text-sm">
-          <Link href="/connect" className="rounded-lg px-3 py-2 text-smoke-300 hover:bg-white/5 hover:text-smoke-50">
+        <nav className="flex shrink-0 items-center gap-1 text-sm whitespace-nowrap">
+          <Link href="/connect" className={NAV_LINK}>
             Connect
           </Link>
-          <Link href="/api/docs" className="rounded-lg px-3 py-2 text-smoke-300 hover:bg-white/5 hover:text-smoke-50">
+          <Link href="/api/docs" className={`hidden sm:block ${NAV_LINK}`}>
             API
           </Link>
-          <Link href="/login" className="rounded-lg px-3 py-2 text-smoke-300 hover:bg-white/5 hover:text-smoke-50">
+          <Link href="/login" className={NAV_LINK}>
             Log in
           </Link>
         </nav>
@@ -131,10 +133,19 @@ export default function Home() {
         <Ornament />
         <p className="flex flex-wrap items-center justify-between gap-3 text-xs text-smoke-600">
           <span>Twiggy Genie. Built for India AI Open, Round 2. Twiggy is a fictional food delivery app.</span>
-          <Link href="/api/docs" className="inline-flex items-center gap-1.5 hover:text-smoke-300">
-            <BookOpen className="size-3.5" aria-hidden />
-            API reference
-          </Link>
+          <span className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <a
+              href="https://github.com/aasim-maverick/twiggy-genie"
+              className="inline-flex items-center gap-1.5 hover:text-smoke-300"
+            >
+              <CodeXml className="size-3.5" aria-hidden />
+              Source and architecture
+            </a>
+            <Link href="/api/docs" className="inline-flex items-center gap-1.5 hover:text-smoke-300">
+              <BookOpen className="size-3.5" aria-hidden />
+              API reference
+            </Link>
+          </span>
         </p>
       </footer>
     </main>

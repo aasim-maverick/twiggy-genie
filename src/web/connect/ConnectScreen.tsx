@@ -44,11 +44,11 @@ export function ConnectScreen() {
         <section aria-label="The address" className="panel rounded-3xl p-5 sm:p-6">
           <div className="flex flex-wrap items-center gap-3">
             <PlugZap className="size-6 shrink-0 text-brass-300" aria-hidden />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-56 flex-1">
               <p className="text-[11px] font-semibold tracking-[0.18em] text-smoke-500 uppercase">
                 The one address to paste
               </p>
-              <code className="block truncate font-mono text-base text-smoke-50">{mcpUrl}</code>
+              <code className="block font-mono text-base break-all text-smoke-50">{mcpUrl}</code>
             </div>
             <CopyButton text={mcpUrl} label="Copy address" />
           </div>
