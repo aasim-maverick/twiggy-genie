@@ -48,10 +48,17 @@ describe("isAffirmative: only a clean yes counts", () => {
     "order kar do",
     "bilkul",
     "Yes, place the order please.",
+    // What people say to "are you sure?"
+    "Yes, I am sure, place it",
+    "I'm sure",
+    "yes I am sure",
   ])("%s", (text) => expect(isAffirmative(text)).toBe(true));
 
   it.each([
     "yes but make it two",
+    "I am not sure",
+    "I'm not sure, wait",
+    "I am hungry",
     "ok add one more",
     "yes, and also a gulab jamun",
     "sure, but remove the dosa",

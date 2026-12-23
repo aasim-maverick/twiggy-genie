@@ -195,7 +195,7 @@ export function loudness(samples: Float32Array): number {
 }
 
 export interface SilenceOptions {
-  /** Loudness above this counts as speech. */
+  /** A fixed loudness above which sound counts as speech. Leave it out to adapt to the microphone. */
   threshold?: number;
   /** Stop this long after the speaker goes quiet. */
   silenceMs?: number;
@@ -207,24 +207,45 @@ export interface SilenceOptions {
 
 export type ListenVerdict = "keep-listening" | "finished" | "nothing-said";
 
+/** Speech is never asked to be louder than this, however noisy the room. */
+export const SPEECH_THRESHOLD_MAX = 0.018;
+/** And a sound is never called speech below this, however quiet the microphone. */
+export const SPEECH_THRESHOLD_MIN = 0.004;
+/** Speech has to stand this many times above the room's own noise. */
+const SPEECH_OVER_NOISE = 4;
+
 /**
  * Decides when a recording is over, the way a person would: wait for the
  * speaker to start, then stop a moment after they stop. Without it the user
  * would have to tap the microphone a second time to say "I'm done".
+ *
+ * How loud "speaking" is depends on the microphone. A laptop microphone turned
+ * down by the system can put a clear voice at a level a headset would call
+ * silence, so a fixed bar misses it. The detector therefore keeps track of the
+ * quietest level it has heard (the room) and calls anything well above that
+ * speech, within fixed limits.
+ *
  * Fed with a loudness reading every 100 ms or so; pure, so it is tested with
  * made-up readings and a made-up clock.
  */
 export function silenceDetector(startedAt: number, options: SilenceOptions = {}) {
-  const threshold = options.threshold ?? 0.018;
   const silenceMs = options.silenceMs ?? 1300;
-  const waitForSpeechMs = options.waitForSpeechMs ?? 6000;
+  const waitForSpeechMs = options.waitForSpeechMs ?? 8000;
   const maxMs = options.maxMs ?? 20_000;
+  let room: number | null = null;
   let spokeAt: number | null = null;
   let lastLoudAt: number | null = null;
+  const threshold = () =>
+    options.threshold ??
+    Math.min(SPEECH_THRESHOLD_MAX, Math.max(SPEECH_THRESHOLD_MIN, (room ?? 0) * SPEECH_OVER_NOISE));
   return {
     hasSpeech: () => spokeAt !== null,
+    /** The level that currently counts as speech. */
+    threshold,
     feed(level: number, now: number): ListenVerdict {
-      if (level >= threshold) {
+      // The room's level follows a quieter reading at once and a louder one slowly, so talking does not raise it.
+      room = room === null ? level : Math.min(level, room * 1.02 + 1e-6);
+      if (level >= threshold()) {
         spokeAt ??= now;
         lastLoudAt = now;
       }
@@ -233,4 +254,96 @@ export function silenceDetector(startedAt: number, options: SilenceOptions = {})
       return now - (lastLoudAt ?? now) >= silenceMs ? "finished" : "keep-listening";
     },
   };
+}
+
+/** Readings below this are not a quiet room: a live microphone always has some noise. */
+const DEAD_LEVEL = 1e-6;
+
+/**
+ * Is this input sending nothing at all? A real microphone never reads exactly
+ * zero, even in a silent room. An input that does is muted, unplugged, or not
+ * a microphone: on Linux the system can hand a browser the "monitor" of the
+ * speakers when it asks for the default input, and that is pure silence
+ * whenever nothing is playing. Needs most of a second of readings to say so.
+ */
+export function inputIsDead(levels: readonly number[]): boolean {
+  return levels.length >= 8 && levels.every((level) => level < DEAD_LEVEL);
+}
+
+/** Is this one reading sound of any kind, as opposed to the exact zero of a dead input? */
+export const isSound = (level: number): boolean => level >= DEAD_LEVEL;
+
+/** How loud the loudest part of a recording should be after `normalise`. */
+const TARGET_PEAK = 0.85;
+/** A recording is never amplified more than this: beyond it there is only noise to make louder. */
+const MAX_GAIN = 24;
+
+/**
+ * Turns a quiet recording up so its loudest moment is near full scale, which
+ * is what a transcription model expects. A recording that is already loud, or
+ * is silent, comes back untouched.
+ */
+export function normalise(samples: Float32Array): Float32Array {
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]!));
+  if (peak < 1e-4 || peak >= TARGET_PEAK) return samples;
+  const gain = Math.min(MAX_GAIN, TARGET_PEAK / peak);
+  const out = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i++) out[i] = samples[i]! * gain;
+  return out;
+}
+
+/**
+ * A loudness reading as a number from 0 to 1 for drawing a meter. Hearing is
+ * logarithmic, so the scale is too: about -60 dB reads 0 and about -14 dB reads 1.
+ */
+export function meterLevel(level: number): number {
+  if (level <= 0.001) return 0;
+  return Math.min(1, (Math.log10(level) + 3) / 2.3);
+}
+
+export interface AudioInput {
+  id: string;
+  label: string;
+}
+
+/**
+ * The microphones a person can choose between, from the browser's device list.
+ * The entries called "default" and "communications" are aliases the system
+ * resolves by itself, which is exactly what goes wrong on some machines, so
+ * they are left out: choosing a microphone here always means a real device.
+ * Before the user has allowed the microphone the browser hides the names, and
+ * the list is empty.
+ */
+export function realInputs(devices: ReadonlyArray<{ kind: string; deviceId: string; label: string }>): AudioInput[] {
+  const seen = new Set<string>();
+  const out: AudioInput[] = [];
+  for (const device of devices) {
+    if (device.kind !== "audioinput" || !device.label || !device.deviceId) continue;
+    if (device.deviceId === "default" || device.deviceId === "communications") continue;
+    if (seen.has(device.deviceId)) continue;
+    seen.add(device.deviceId);
+    out.push({ id: device.deviceId, label: device.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, "") });
+  }
+  return out;
+}
+
+/** What is saved when the user asks for the system's default input by name, so it is not second-guessed. */
+export const SYSTEM_INPUT = "default";
+
+/**
+ * Which input to open: the id of a real microphone, or null for whatever the
+ * system calls its default.
+ *
+ * A choice the user made earlier wins: a microphone while it is still plugged
+ * in, or the system's default if that is what they asked for. With no choice
+ * made and exactly one microphone on the machine, that one is opened by name:
+ * there is nothing to choose between, and asking for it directly sidesteps a
+ * system that routes "default" somewhere else. With several microphones and no
+ * choice made, the system's default is respected.
+ */
+export function pickInput(chosen: string | null, inputs: readonly AudioInput[]): string | null {
+  if (chosen === SYSTEM_INPUT) return null;
+  if (chosen && inputs.some((input) => input.id === chosen)) return chosen;
+  return inputs.length === 1 ? inputs[0]!.id : null;
 }

@@ -24,7 +24,17 @@ import {
   Wallet,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
+import { Plate } from "../brand/Food";
 import { Lamp } from "../brand/Lamp";
 import { api } from "../lib/api";
 import { ago, allergenLabel, dietLabel, greeting, rupees } from "../lib/format";
@@ -37,7 +47,7 @@ import { useBillState, type BillFate } from "./cards/OrderCards";
 import { LiveUpdateRow, useChatOrders } from "./LiveUpdates";
 import { GenieAvatar, GenieTurn, UserBubble, WorkingLine } from "./Message";
 import { useTwiggy } from "./twiggy";
-import { useVoice, type Voice } from "./voice";
+import { useVoice, type LevelMeter, type Voice } from "./voice";
 
 /**
  * One conversation with Genie.
@@ -90,14 +100,20 @@ function ProfileStrip({ user }: { user: PublicUser }) {
   );
 }
 
-function suggestionsFor(user: PublicUser): string[] {
+/** Things to say, each with the dish it brings to mind. */
+function suggestionsFor(user: PublicUser): Array<[text: string, dish: string]> {
   const budget = user.default_budget ?? 300;
   const under = Math.max(150, Math.min(400, Math.round((budget * 0.6) / 50) * 50));
   return [
-    `Something spicy under ₹${under}, here in 30 minutes`,
-    user.diet === "nonveg" ? "Chicken biryani for two" : "Paneer tikka for two",
-    "Kuch meetha ho jaye, 200 ke andar",
-    "What's good right now?",
+    [
+      `Something spicy under ₹${under}, here in 30 minutes`,
+      user.diet === "nonveg" ? "Chettinad Chicken" : "Kadai Paneer",
+    ],
+    user.diet === "nonveg"
+      ? ["Chicken biryani for two", "Hyderabadi Chicken Biryani"]
+      : ["Paneer tikka for two", "Paneer Tikka Salad"],
+    ["Kuch meetha ho jaye, 200 ke andar", "Gulab Jamun"],
+    ["What's good right now?", "Veg Thali"],
   ];
 }
 
@@ -198,11 +214,17 @@ function RightNow({ onPick }: { onPick: (text: string) => void }) {
               <button
                 type="button"
                 onClick={() => onPick(idea.say)}
-                className="cursor-pointer text-left"
+                className="group/idea flex cursor-pointer items-start gap-2 text-left"
                 title={`Ask Genie: ${idea.say}`}
               >
-                <span className="block font-semibold text-smoke-50">{idea.title}</span>
-                <span className="mt-0.5 block text-xs leading-snug text-smoke-400">{idea.why}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-smoke-50">{idea.title}</span>
+                  <span className="mt-0.5 block text-xs leading-snug text-smoke-400">{idea.why}</span>
+                </span>
+                <Plate
+                  dish={dish.name}
+                  className="-mt-1 -mr-1 size-14 transition-transform duration-300 group-hover/idea:rotate-12"
+                />
               </button>
               <div className="mt-auto border-t border-white/6 pt-2">
                 <p className="mt-2 flex items-start gap-1.5 text-sm leading-snug text-smoke-100">
@@ -253,13 +275,14 @@ function EmptyState({ user, onPick }: { user: PublicUser; onPick: (text: string)
       <UsualCard onPick={onPick} />
       <RightNow onPick={onPick} />
       <ul className="grid w-full gap-2 sm:grid-cols-2">
-        {suggestionsFor(user).map((text) => (
+        {suggestionsFor(user).map(([text, dish]) => (
           <li key={text}>
             <button
               type="button"
               onClick={() => onPick(text)}
-              className="panel h-full w-full cursor-pointer rounded-2xl px-4 py-3 text-left text-sm text-smoke-100 transition hover:-translate-y-0.5 hover:border-brass-400/60"
+              className="panel group flex h-full w-full cursor-pointer items-center gap-3 rounded-2xl py-2.5 pr-4 pl-3 text-left text-sm text-smoke-100 transition hover:-translate-y-0.5 hover:border-brass-400/60"
             >
+              <Plate dish={dish} className="size-9 transition-transform duration-300 group-hover:rotate-12" />
               {text}
             </button>
           </li>
@@ -383,6 +406,49 @@ function QuickReplies({ message, onSend }: { message: GenieMessage; onSend: (t: 
 }
 
 /* -------------------------------- composer -------------------------------- */
+
+/**
+ * The glow around the microphone button while it records. It grows with the
+ * speaker's voice, so a ring that does not move is the page saying, without
+ * words, that no sound is reaching it.
+ */
+function MicRing({ level }: { level: LevelMeter }) {
+  const loud = useSyncExternalStore(level.subscribe, level.get, () => 0);
+  return (
+    <>
+      <span
+        aria-hidden
+        className="absolute inset-0 rounded-full bg-rani-500/35 transition-transform duration-100 ease-out"
+        style={{ transform: `scale(${1 + loud * 0.75})`, opacity: 0.35 + loud * 0.5 }}
+      />
+      <span aria-hidden className="absolute inset-0 rounded-full ring-1 ring-rani-400/50" />
+    </>
+  );
+}
+
+/** Which microphone is listening, with a way to change it. Shown only where there is a choice to make. */
+function MicPicker({ voice }: { voice: Voice }) {
+  if (voice.inputs.length < 2) return null;
+  return (
+    <label className="mt-1.5 flex items-center justify-center gap-1.5 text-[11px] text-smoke-500">
+      <Mic className="size-3 shrink-0" aria-hidden />
+      <span className="sr-only">Microphone</span>
+      <select
+        value={voice.inputId ?? ""}
+        onChange={(e) => voice.setInput(e.target.value || null)}
+        disabled={voice.mic !== "idle" && voice.mic !== "denied"}
+        className="max-w-64 cursor-pointer truncate rounded-md border border-white/10 bg-night-900 px-1.5 py-0.5 text-[11px] text-smoke-300 hover:border-brass-400/50 focus:outline-none disabled:opacity-50"
+      >
+        <option value="">System default</option>
+        {voice.inputs.map((input) => (
+          <option key={input.id} value={input.id}>
+            {input.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
 function Composer({
   busy,
@@ -513,7 +579,12 @@ function Composer({
                 : "border-white/10 text-smoke-300 hover:border-brass-400/60 hover:text-smoke-50"
           }`}
         >
-          {listening && <span className="absolute inset-0 animate-ping rounded-full bg-rani-500/30" aria-hidden />}
+          {listening &&
+            (voice.engine === "server" ? (
+              <MicRing level={voice.level} />
+            ) : (
+              <span className="absolute inset-0 animate-ping rounded-full bg-rani-500/30" aria-hidden />
+            ))}
           {voice.mic === "denied" ? (
             <MicOff className="relative size-4.5" aria-hidden />
           ) : voice.mic === "transcribing" ? (
@@ -806,6 +877,7 @@ export function ChatView({
                     ? "Diet, allergies, the ₹2,000 double-check and the final yes are enforced by Twiggy in code, not by the AI. Voice is recognised by your browser; Twiggy receives only the text."
                     : "Diet, allergies, the ₹2,000 double-check and the final yes are enforced by Twiggy in code, not by the AI."}
           </p>
+          <MicPicker voice={voice} />
         </div>
       </div>
     </div>

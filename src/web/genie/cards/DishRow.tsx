@@ -3,6 +3,7 @@
 import { Clock, LoaderCircle, Plus, Star } from "lucide-react";
 import { allergenLabel, minutes, rupees } from "../../lib/format";
 import type { DishView } from "../../lib/types";
+import { Plate } from "../../brand/Food";
 import { Spice, VegMark } from "../../ui/kit";
 import { useTwiggy } from "../twiggy";
 
@@ -28,9 +29,10 @@ export function DishRow({
 
   return (
     <li className="flex items-center gap-3 py-2.5">
-      <VegMark type={dish.veg_type} className="mt-0.5 self-start" />
+      <Plate dish={dish.name} className="size-11" dim={blocked} />
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[15px] leading-snug font-medium text-smoke-50">
+          <VegMark type={dish.veg_type} />
           <span className={blocked ? "text-smoke-400 line-through decoration-chilli-400/70" : ""}>{dish.name}</span>
           <Spice level={dish.spice_level} />
         </p>

@@ -174,6 +174,11 @@ const FILLER = new Set([
   "good",
   "fine",
   "i",
+  // The natural answer to "are you sure?": "yes, I am sure", "I'm sure, place it".
+  // "I am not sure" still fails, because "not" is checked first.
+  "am",
+  "i'm",
+  "im",
   "and",
   "then",
   "to",

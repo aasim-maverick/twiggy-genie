@@ -1,6 +1,6 @@
 "use client";
 
-import { Flame, LoaderCircle, X } from "lucide-react";
+import { LoaderCircle, X } from "lucide-react";
 import Link from "next/link";
 import {
   useEffect,
@@ -150,7 +150,7 @@ export function VegMark({ type, className = "" }: { type: VegType; className?: s
   );
 }
 
-/** Spice level as small flames, 0 to 5. */
+/** Spice level as small red chillies, 0 to 5. */
 export function Spice({ level, className = "" }: { level: number; className?: string }) {
   if (level <= 0) return null;
   return (
@@ -161,7 +161,20 @@ export function Spice({ level, className = "" }: { level: number; className?: st
       title={`Spice level ${level} of 5`}
     >
       {Array.from({ length: Math.min(level, 5) }, (_, i) => (
-        <Flame key={i} className="size-3 fill-chilli-400 text-chilli-400" aria-hidden />
+        <svg key={i} viewBox="0 0 12 12" className="-mr-0.5 size-3.5" aria-hidden>
+          <path
+            d="M7.6 3.3c1.9 1.3 1.7 4.3-.4 6.1-1.5 1.3-3.7 1.7-5.7 1.1 2.1-.5 3.2-1.8 3.7-3.5.4-1.3.5-2.8 1.2-3.6z"
+            fill="#ef4444"
+          />
+          <path d="M6.4 6.4c.2-.9.5-1.7 1-2.2" stroke="#ff9d9d" strokeWidth="0.7" strokeLinecap="round" fill="none" />
+          <path
+            d="M7.2 3.5c.1-1 .7-1.9 1.7-2.3M6.6 3.3c.6-.4 1.5-.4 2.1.2"
+            stroke="#3f9b5b"
+            strokeWidth="1.1"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </svg>
       ))}
     </span>
   );

@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowRight, SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, messageOf, type ProfileInput } from "../lib/api";
 import { allergenLabel, dietLabel, rupees } from "../lib/format";
 import type { VegType } from "../lib/types";
 import { useSession } from "../session";
+import { Plate } from "../brand/Food";
 import { Button, Dialog, VegMark } from "../ui/kit";
 import { useToast } from "../ui/toast";
 import {
@@ -29,6 +30,8 @@ interface Persona {
   name: string;
   line: string;
   mark: VegType;
+  /** What this eater would order, for the picture on the card. */
+  dish: string;
   profile: ProfileInput;
 }
 
@@ -37,12 +40,14 @@ const PERSONAS: Persona[] = [
     name: "Asha",
     line: "Vegetarian with a peanut allergy",
     mark: "veg",
+    dish: "Masala Dosa",
     profile: { name: "Asha", diet: "veg", allergens: ["peanut"], default_budget: 500, address: { city: "Bengaluru" } },
   },
   {
     name: "Kabir",
     line: "Eats everything, allergic to shellfish",
     mark: "nonveg",
+    dish: "Hyderabadi Chicken Biryani",
     profile: {
       name: "Kabir",
       diet: "nonveg",
@@ -55,6 +60,7 @@ const PERSONAS: Persona[] = [
     name: "Meera",
     line: "Jain, avoids dairy",
     mark: "veg",
+    dish: "Idli Sambar",
     profile: { name: "Meera", diet: "jain", allergens: ["dairy"], default_budget: 400, address: { city: "Pune" } },
   },
 ];
@@ -96,7 +102,10 @@ export function GuestPass({ next = "/genie" }: { next?: string }) {
                 <VegMark type={p.mark} />
                 {p.name}
               </span>
-              <ArrowRight className="size-4 text-smoke-500 transition group-hover:translate-x-0.5 group-hover:text-brass-300" />
+              <Plate
+                dish={p.dish}
+                className="-my-2 size-12 transition-transform duration-300 group-hover:scale-110 group-hover:rotate-12"
+              />
             </span>
             <span className="text-sm text-smoke-300">{p.line}</span>
             <span className="mt-auto flex flex-wrap gap-1.5 pt-1 text-xs text-smoke-400">

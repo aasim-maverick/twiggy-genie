@@ -56,8 +56,8 @@ describe("making the recording (browser side)", () => {
 
   it("gives up when nobody speaks, and never records for ever", () => {
     const quiet = silenceDetector(0);
-    expect(quiet.feed(0.001, 5900)).toBe("keep-listening");
-    expect(quiet.feed(0.001, 6100)).toBe("nothing-said");
+    expect(quiet.feed(0.001, 7900)).toBe("keep-listening");
+    expect(quiet.feed(0.001, 8100)).toBe("nothing-said");
     const chatty = silenceDetector(0);
     for (let t = 100; t < 20_000; t += 100) expect(chatty.feed(0.3, t)).toBe("keep-listening");
     expect(chatty.feed(0.3, 20_000)).toBe("finished");

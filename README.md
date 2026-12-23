@@ -203,6 +203,7 @@ Genie orders through the same MCP tools as any other assistant. No private API, 
 - **The bill** is a paper receipt with the confirmation id's last characters and a countdown. It gets stamped Placed, Expired, Cart changed or Superseded as its fate becomes known.
 - **Your thali**, the live cart panel: it updates the moment a cart tool finishes, has its own steppers (no model call), a budget meter, and a manual checkout that walks the same preview, confirm and second-confirm steps by hand. So ordering works even when the model doesn't.
 - **Live tracking, pushed**: status changes arrive over server-sent events and show up as lines in the chat, with a small map of the rider on the way.
+- **Food you can see.** The dataset has names and prices but no photos, and a food app with nothing to look at is a spreadsheet. So every one of the 46 dishes on the menu has its own small illustration, drawn as SVG in `src/web/brand/Food.tsx`: a dosa on a banana leaf, a biryani with its raita, pani puri round a bowl of pani. They show up beside every dish, in the cart, on the order cards and on the landing page. Spice levels are little red chillies.
 - Conversations are stored on the server and listed in the sidebar. It works on a phone: the sidebar and the cart become drawers.
 
 Other pages: `/profile` (diet, allergens, budget, address, what Genie remembers, access tokens, past orders), `/connect` (bring your own assistant, and disconnect it), `/g/<code>` (a group order), `/oauth/authorize` (the consent page), `/signup` and `/login`.
@@ -365,6 +366,8 @@ A microphone in the message box (English or Hindi) and a speaker that reads Geni
 
 What you said is shown in the box for a moment before it's sent, as an ordinary message. So a spoken "yes" goes through exactly the same policy and gate as a typed one. It works in Chrome, Edge and Safari with the browser's own recognition, and in Brave and Firefox (which don't have a working one) by recording a few seconds and transcribing on the server.
 
+The recording path got a second round of work after it failed on my own laptop. The mic button glowed, I spoke, and it answered "I did not hear anything". The cause wasn't in the page: Linux was handing the browser's "default" input the playback monitor of my Bluetooth headphones, so the page was recording exact silence. Now the page opens the real microphone by name when there's only one, notices a dead input within a second and switches to one that's alive (and says so), adapts its idea of "speech" to how quiet the microphone is, and shows a ring on the button that moves with your voice. If there are several microphones, a small menu under the box lets you pick.
+
 ### Hindi and Hinglish
 
 Order in English, in Hinglish ("kuch teekha khana 250 ke andar") or in Hindi ("मुझे 250 के अंदर कुछ तीखा खाना चाहिए"). Genie replies in the language and script you used.
@@ -456,7 +459,7 @@ One Next.js deployment plus a Postgres database. It's stateless (no workers, no 
 ## Tests and CI
 
 ```bash
-pnpm check     # lint + typecheck + 811 tests
+pnpm check     # lint + typecheck + 846 tests
 ```
 
 The tests run against real Postgres in memory, so there's nothing to set up and nothing mocked at the database. Some I'd point at:

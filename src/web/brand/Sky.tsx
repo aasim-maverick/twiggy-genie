@@ -36,9 +36,45 @@ const STARS: Array<[x: number, y: number, size: number, delay: number]> = [
   [61, 90, 1, 0.6],
 ];
 
+/** A few of the stars are star anise: the sky over a kitchen. [x %, y %, size px, turn deg, delay s] */
+const ANISE: Array<[x: number, y: number, size: number, turn: number, delay: number]> = [
+  [7, 34, 15, 10, 0.6],
+  [91, 22, 18, 28, 2.3],
+  [72, 86, 14, -12, 1.5],
+  [27, 78, 12, 40, 3.2],
+  [50, 9, 11, 20, 0.2],
+];
+const PETALS = Array.from({ length: 8 }, (_, i) => i * 45);
+
 export function Sky() {
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+      {ANISE.map(([x, y, size, turn, delay]) => (
+        <svg
+          key={`anise-${x}-${y}`}
+          viewBox="-12 -12 24 24"
+          className="animate-twinkle absolute text-brass-500/55"
+          style={{
+            left: `${x}%`,
+            top: `${y}%`,
+            width: size,
+            height: size,
+            rotate: `${turn}deg`,
+            animationDelay: `${delay}s`,
+            animationDuration: "7s",
+          }}
+        >
+          {PETALS.map((angle) => (
+            <path
+              key={angle}
+              d="M0 -1.5C2.4 -4 2.4 -8 0 -11C-2.4 -8 -2.4 -4 0 -1.5Z"
+              fill="currentColor"
+              transform={`rotate(${angle})`}
+            />
+          ))}
+          <circle r="1.7" fill="currentColor" />
+        </svg>
+      ))}
       {STARS.map(([x, y, size, delay]) => (
         <span
           key={`${x}-${y}`}

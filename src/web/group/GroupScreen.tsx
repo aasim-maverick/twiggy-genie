@@ -11,6 +11,7 @@ import { allergenLabel, clock, dietLabel, plural, rupees } from "../lib/format";
 import { changesBetween, initials, shareUrl } from "../lib/group";
 import type { DishView, GroupInviteView, GroupPreviewView, GroupView, MenuView } from "../lib/types";
 import { useSession } from "../session";
+import { Plate } from "../brand/Food";
 import { Button, Dialog, Field, Input, LampLoader, Ornament, Spice, Spinner, VegMark, Wordmark } from "../ui/kit";
 import { useToast } from "../ui/toast";
 
@@ -566,6 +567,7 @@ function Menu({
               dish.safe_for_you ? "border-white/8 bg-night-900/40" : "border-white/5 bg-night-950/40 opacity-60"
             }`}
           >
+            <Plate dish={dish.name} className="size-10" dim={!dish.safe_for_you} />
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1.5 text-sm font-semibold text-smoke-50">
                 <VegMark type={dish.veg_type} />

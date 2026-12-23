@@ -49,6 +49,14 @@
   --color-chilli-500: #ef4444;
   --color-egg-400: #ffd166;
 
+  /* The kitchen's colours: used where the food itself is on show. */
+  --color-haldi-400: #f2c230;
+  --color-curry-leaf-400: #6cc487;
+  --color-curry-leaf-500: #3f9b5b;
+  --color-sea-400: #5cc0d6;
+  --color-masala-700: #6e3418;
+  --color-masala-800: #3b1c0d;
+
   --color-paper-50: #fdf6e3;
   --color-paper-100: #f7ecd0;
   --color-paper-200: #ecdcb4;
@@ -63,6 +71,8 @@
   --animate-float: float 6s ease-in-out infinite;
   --animate-stamp: stamp 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both;
   --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-conveyor: conveyor 70s linear infinite;
+  --animate-steam: steam 3.6s ease-out infinite;
 }
 
 @keyframes flicker {
@@ -140,6 +150,30 @@
   }
 }
 
+/* The spread of dishes on the landing page slides past, like plates carried through a bazaar. */
+@keyframes conveyor {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+/* A wisp of steam off a hot plate. */
+@keyframes steam {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scaleX(1);
+  }
+  30% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px) scaleX(1.35);
+  }
+}
+
 @keyframes shimmer {
   from {
     background-position: 200% 0;
@@ -161,7 +195,8 @@ body {
   background:
     radial-gradient(1200px 600px at 85% -10%, rgb(221 63 147 / 0.1), transparent 60%),
     radial-gradient(900px 500px at 0% 0%, rgb(85 72 154 / 0.28), transparent 60%),
-    radial-gradient(700px 500px at 50% 110%, rgb(255 132 25 / 0.08), transparent 60%), var(--color-night-950);
+    radial-gradient(900px 560px at 50% 112%, rgb(255 132 25 / 0.15), transparent 62%),
+    radial-gradient(700px 460px at 104% 62%, rgb(224 73 47 / 0.07), transparent 60%), var(--color-night-950);
   background-attachment: fixed;
   color: var(--color-smoke-100);
   font-family: var(--font-sans);

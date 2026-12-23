@@ -466,6 +466,8 @@ Speech becomes text in the message box, sits there for a moment, and is sent as 
 
 There are two speech-to-text engines because browsers disagree: Chrome, Edge and Safari recognise speech themselves; Brave exposes the API with nothing behind it, and Firefox doesn't have it. For those, the page records a few seconds, downsamples to a small WAV and posts it to an endpoint that returns text and can do nothing else.
 
+The recording engine doesn't trust the system's idea of "the default microphone", because mine was wrong: PulseAudio was routing Brave's default capture to the monitor of my Bluetooth headphones, which is exact silence whenever nothing is playing. So `pickInput` opens a lone microphone by its own id, `inputIsDead` spots a second of exact zeros (a live microphone never reads zero, even in a silent room) and the page moves to the first input with any sound on it, and `silenceDetector` sets its speech level from the room's own noise instead of a fixed number, within fixed limits. A quiet recording is turned up before it's sent. All of that is pure functions in `src/web/lib/voice.ts`, tested with made-up readings; the browser part in `src/web/genie/voice.tsx` is the thin layer that feeds them.
+
 ### Hindi and Hinglish
 
 The model understands Hindi fine. The code that *must not depend on the model* (the search parser, the yes/no in the turn policy, the budget reader) is written against Roman letters. So `src/domain/hinglish.ts` brings Devanagari to that form first: a lexicon for menu and ordering words, transliteration for the rest, and a few word-order rules ("मूंगफली के बिना" → "without peanut"). The result is that "हाँ, ऑर्डर कर दो" unlocks the gate exactly like "yes, place it", and "२५० के अंदर" is a budget enforced in code.
@@ -494,7 +496,7 @@ Three choices I'd point at:
 
 ## Tests
 
-811 tests, all against real Postgres running in memory (PGlite), so there are no mocks of the database and no setup.
+846 tests, all against real Postgres running in memory (PGlite), so there are no mocks of the database and no setup.
 
 | Layer | What's tested | How |
 |---|---|---|

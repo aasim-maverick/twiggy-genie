@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api, messageOf } from "../lib/api";
 import { clock, minutes, plural, rupees, statusLabel } from "../lib/format";
 import type { CartItem, CartView, GroupSummaryView, OrderView, PreviewView } from "../lib/types";
+import { EmptyThali, Plate, PlateStack } from "../brand/Food";
 import { Button, Dialog, Ornament, Spice, Spinner, VegMark } from "../ui/kit";
 import { useToast } from "../ui/toast";
 import { BillCard, StatusTrack, useNow } from "./cards/OrderCards";
@@ -50,7 +51,10 @@ function Tracker({ order }: { order: OrderView }) {
               </span>
             )}
           </p>
-          <h3 className="mt-1 truncate font-display text-xl text-brass-300">{order.restaurant.name}</h3>
+          <h3 className="mt-1 flex items-center gap-2 font-display text-xl text-brass-300">
+            <PlateStack dishes={order.items.map((i) => i.name)} className="size-7" />
+            <span className="truncate">{order.restaurant.name}</span>
+          </h3>
           <p className="truncate text-xs text-smoke-400">
             {order.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")} · {rupees(order.total)}
           </p>
@@ -203,13 +207,7 @@ function noticeForPeople(notice: { code: string; message: string }, cart: CartVi
 function EmptyCart() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-      <svg viewBox="0 0 120 120" className="size-24 text-brass-500/50" aria-hidden>
-        <circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" strokeWidth="2.5" />
-        <circle cx="60" cy="60" r="43" fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="2 5" />
-        <circle cx="42" cy="46" r="11" fill="none" stroke="currentColor" strokeWidth="2" />
-        <circle cx="78" cy="46" r="11" fill="none" stroke="currentColor" strokeWidth="2" />
-        <circle cx="60" cy="78" r="13" fill="none" stroke="currentColor" strokeWidth="2" />
-      </svg>
+      <EmptyThali className="size-28" />
       <p className="font-display text-xl text-smoke-100">Your thali is empty</p>
       <p className="text-sm text-smoke-400">Ask Genie for something, or tap Add on any dish it shows you.</p>
     </div>
@@ -244,15 +242,16 @@ function Cart({
 
       <ul className="flex-1 divide-y divide-white/5 overflow-y-auto px-4 py-2">
         {cart.items.map((item) => (
-          <li key={item.dish_id} className="flex items-center gap-3 py-3">
-            <VegMark type={item.veg_type} className="self-start mt-1" />
+          <li key={item.dish_id} className="flex items-center gap-2.5 py-3">
+            <Plate dish={item.name} className="size-9" />
             <div className="min-w-0 flex-1">
-              <p className="flex flex-wrap items-center gap-x-2 text-sm leading-snug font-medium text-smoke-50">
-                {item.name}
-                <Spice level={item.spice_level} />
+              <p className="flex items-start gap-1.5 text-sm leading-snug font-medium text-smoke-50">
+                <VegMark type={item.veg_type} className="mt-[3px]" />
+                <span className="min-w-0">{item.name}</span>
               </p>
-              <p className="font-mono text-xs text-smoke-500 tabular-nums">
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 font-mono text-xs text-smoke-500 tabular-nums">
                 {rupees(item.unit_price)} each
+                <Spice level={item.spice_level} />
                 {!item.safe_for_you && (
                   <span className="ml-2 font-sans font-semibold text-chilli-400">not safe for you</span>
                 )}

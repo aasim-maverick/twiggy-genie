@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { clock, minutes, rupees, statusLabel, timeOfDay } from "../../lib/format";
 import { cartSignature, type Card } from "../../lib/trace";
 import type { OrderStatus, OrderView, PreviewView } from "../../lib/types";
+import { PlateStack } from "../../brand/Food";
 import { VegMark } from "../../ui/kit";
 import { useSecondsLeft, useTwiggy } from "../twiggy";
 
@@ -264,8 +265,11 @@ export function OrderCard({ card }: { card: Extract<Card, { kind: "order" }> }) 
           <p className="text-[11px] font-semibold tracking-[0.2em] text-smoke-500 uppercase">
             {card.event === "placed" ? "Order placed" : card.event === "cancelled" ? "Order cancelled" : "Your order"}
           </p>
-          <h4 className="mt-1 truncate font-display text-xl text-brass-300">{order.restaurant.name}</h4>
-          <p className="mt-0.5 text-sm text-smoke-300">
+          <h4 className="mt-1 flex items-center gap-2 font-display text-xl text-brass-300">
+            <PlateStack dishes={order.items.map((i) => i.name)} />
+            <span className="truncate">{order.restaurant.name}</span>
+          </h4>
+          <p className="mt-1 text-sm text-smoke-300">
             {order.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}
           </p>
         </div>

@@ -1,6 +1,8 @@
 import { BookOpen, Bot, CodeXml, PlugZap, ShieldCheck, Sparkles, Store } from "lucide-react";
 import Link from "next/link";
+import { Plate } from "@/web/brand/Food";
 import { Lamp } from "@/web/brand/Lamp";
+import { Spread } from "@/web/landing/Spread";
 import { GuestEntrance, HeroActions } from "@/web/landing/Hero";
 import { Ornament, Wordmark } from "@/web/ui/kit";
 
@@ -33,6 +35,14 @@ const PROMISES = [
   ["No yes, no order", "Placing needs a confirmation id that only a preview of this exact cart can produce."],
   ["Asks twice above ₹2,000", "And when an order goes over your budget. The second yes must come from you."],
   ["Menus cannot give orders", "Text planted in restaurant descriptions is stripped before any assistant reads it."],
+];
+
+/** The plates that float around the lamp. Positions are fixed, so nothing jumps when the page wakes up. */
+const WISHES = [
+  { dish: "Masala Dosa", at: "-top-2 left-0 sm:left-2", size: "size-20 sm:size-24", delay: "-1s" },
+  { dish: "Hyderabadi Chicken Biryani", at: "right-0 bottom-0 sm:-right-2", size: "size-20 sm:size-28", delay: "-3s" },
+  { dish: "Pani Puri", at: "top-2 right-4 sm:right-8", size: "size-14 sm:size-16", delay: "-5s" },
+  { dish: "Gulab Jamun", at: "bottom-4 left-4 sm:left-10", size: "size-12 sm:size-16", delay: "-2s" },
 ];
 
 const NAV_LINK = "rounded-lg px-2 py-2 text-smoke-300 hover:bg-white/5 hover:text-smoke-50 sm:px-3";
@@ -80,8 +90,21 @@ export default function Home() {
             smoke
             title="A brass oil lamp with a lit flame"
           />
+          {/* What the lamp grants: the wishes, already plated. */}
+          {WISHES.map(({ dish, at, size, delay }) => (
+            <span
+              key={dish}
+              aria-hidden
+              className={`animate-float absolute ${at}`}
+              style={{ animationDelay: delay, animationDuration: "7s" }}
+            >
+              <Plate dish={dish} className={size} />
+            </span>
+          ))}
         </div>
       </section>
+
+      <Spread />
 
       <GuestEntrance />
 

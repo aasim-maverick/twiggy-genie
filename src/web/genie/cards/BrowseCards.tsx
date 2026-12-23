@@ -31,7 +31,9 @@ function RestaurantHeader({
 }) {
   return (
     <header className="flex items-start gap-3 px-4 pt-3.5">
-      <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-brass-400/12 text-brass-300">
+      <span
+        className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl ${CUISINE_TILE[r.cuisine] ?? "bg-brass-400/12 text-brass-300"}`}
+      >
         <Store className="size-4.5" aria-hidden />
       </span>
       <div className="min-w-0 flex-1">
@@ -69,6 +71,18 @@ function RestaurantHeader({
     </header>
   );
 }
+
+/** Each cuisine's stall has its own colour, so a list of kitchens can be told apart at a glance. */
+const CUISINE_TILE: Record<string, string> = {
+  "South Indian": "bg-curry-leaf-500/20 text-curry-leaf-400",
+  Chinese: "bg-chilli-500/18 text-chilli-400",
+  "Street Food": "bg-haldi-400/18 text-haldi-400",
+  Healthy: "bg-mint-500/18 text-mint-400",
+  "North Indian": "bg-saffron-500/18 text-saffron-400",
+  Seafood: "bg-sea-400/18 text-sea-400",
+  Biryani: "bg-brass-400/18 text-brass-300",
+  Desserts: "bg-rani-500/18 text-rani-400",
+};
 
 const SHOW_FIRST = 3;
 
