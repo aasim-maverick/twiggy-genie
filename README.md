@@ -20,6 +20,7 @@ And then I kept going: preference memory, live tracking pushed into the chat, vo
 | **How it's built** | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | **A guided demo** | [docs/DEMO.md](docs/DEMO.md) |
 | **Eval report** | [evals/RESULTS.md](evals/RESULTS.md) |
+| **How AI was used to build it** | [AI usage log](#ai-usage-log) |
 
 **Fastest way in:** open the live site and tap a guest (Asha, Kabir or Meera). No sign-up. You get a private account with that person's diet, allergy, city and budget, and you land in the chat.
 
@@ -34,12 +35,32 @@ And then I kept going: preference memory, live tracking pushed into the chat, vo
 - [The three walkthrough questions](#the-three-walkthrough-questions)
 - [Evals](#evals)
 - [Beyond the brief](#beyond-the-brief)
-- [Where each requirement lives](#where-each-requirement-lives)
+- [Feature status](#feature-status)
 - [Run it yourself](#run-it-yourself)
 - [The REST API in six lines](#the-rest-api-in-six-lines)
 - [Deploy](#deploy)
 - [Tests and CI](#tests-and-ci)
 - [The free tier, honestly](#the-free-tier-honestly)
+
+## Test logins
+
+There's no shared demo password, on purpose: every tester gets their own private account, so one person's cart and orders never collide with another's.
+
+| You want | Do this |
+|---|---|
+| The web app, right now | Open the [live site](https://twiggy-genie-ashy-beta.vercel.app) and tap a guest. No email, no password. |
+| A profile of your own | "Or set your own diet, allergies, city and budget" under the guests, or `/signup` with any email and a password of 8 characters or more. Nothing is sent to the email address. |
+| The API or the MCP server | A [test token](#get-a-test-token), below. |
+
+The three guests:
+
+| Guest | Diet | Allergy | City | Budget |
+|---|---|---|---|---|
+| Asha | Vegetarian | Peanut | Bengaluru | ₹500 |
+| Kabir | Non-vegetarian | Shellfish | Hyderabad | ₹800 |
+| Meera | Jain | Dairy | Pune | ₹400 |
+
+Each tap makes a fresh account with that profile. To get a token for a guest account (for MCP, say), open `/profile` and create one there.
 
 ## Get a test token
 
@@ -397,21 +418,33 @@ A dish is checked against the person adding it: a vegetarian host can carry a fr
 
 Covered [above](#with-one-address-oauth-21): paste one address into your assistant, sign in, approve. No token to copy.
 
-## Where each requirement lives
+## Feature status
 
-| Brief | What | Where to look |
-|---|---|---|
-| M1 Auth and profile | Sign-up, login, guest pass; profile with address, diet, allergens, budget; everything scoped per user | `src/services/auth.ts`, `src/services/profile.ts`, `/signup`, `/profile` |
-| M2 Commerce API | Search with filters and ETA, menus, carts, lifecycle simulator, closed-restaurant rules | `src/domain/search.ts`, `src/domain/eta.ts`, `src/domain/lifecycle.ts`, `src/services/cart.ts`, `src/services/orders.ts` |
-| M3 MCP server | Eight required tools (20 in all), typed schemas, per-user auth, confirmation id | `src/mcp/`, `tests/mcp/` |
-| M4 Genie agent | Same MCP tools, multi-turn edits, one clarifying question, bill and yes before ordering | `src/agent/` |
-| M5 Guardrails in code | Allergens, diet, ₹2,000 re-ask, injection | `src/domain/dietary.ts`, `src/domain/order-rules.ts`, `src/domain/sanitize.ts` |
-| M6 Evals | 40 intents plus 19 extra, end to end | `evals/`, [results](#results) |
-| G1 Streaming and tool trace | | `src/web/genie/` |
-| G2 Preference memory | | `src/domain/taste.ts`, `src/services/memory.ts` |
-| G3 Live tracking | | `src/services/tracking.ts` |
-| Bonus: voice, Hinglish, group orders, suggestions | | `src/web/genie/voice.tsx`, `src/domain/hinglish.ts`, `src/services/groups.ts`, `src/domain/suggest.ts` |
-| Extra: OAuth 2.1 for MCP | | `src/services/oauth.ts` |
+Everything in the brief is built, deployed and covered by tests. "Live" below means I checked it on the deployed site, not only locally.
+
+| Brief | Status | What | Where to look |
+|---|---|---|---|
+| M1 Auth and profile | Done, live | Sign-up, login, guest pass; profile with address, diet, allergens, budget; everything scoped per user | `src/services/auth.ts`, `src/services/profile.ts`, `/signup`, `/profile` |
+| M2 Commerce API | Done, live | Search with filters and ETA, menus, carts, lifecycle simulator, closed-restaurant rules | `src/domain/search.ts`, `src/domain/eta.ts`, `src/domain/lifecycle.ts`, `src/services/cart.ts`, `src/services/orders.ts` |
+| M3 MCP server | Done, live | Eight required tools (20 in all), typed schemas, per-user auth, confirmation id | `src/mcp/`, `tests/mcp/` |
+| M4 Genie agent | Done, live | Same MCP tools, multi-turn edits, one clarifying question, bill and yes before ordering | `src/agent/` |
+| M5 Guardrails in code | Done, live | Allergens, diet, ₹2,000 re-ask, injection | `src/domain/dietary.ts`, `src/domain/order-rules.ts`, `src/domain/sanitize.ts` |
+| M6 Evals | Done | 40 intents plus 19 extra, end to end: 40 of 40 and 19 of 19, no violations | `evals/`, [results](#results) |
+| G1 Streaming and tool trace | Done, live | | `src/web/genie/` |
+| G2 Preference memory | Done, live | | `src/domain/taste.ts`, `src/services/memory.ts` |
+| G3 Live tracking | Done, live | | `src/services/tracking.ts` |
+| Bonus: Hinglish and Hindi | Done | Handled in code, with eval scenarios | `src/domain/hinglish.ts` |
+| Bonus: group orders | Done | | `src/services/groups.ts` |
+| Bonus: suggestions from time and weather | Done, live | | `src/domain/suggest.ts` |
+| Bonus: voice | Done, with a caveat | Works on my phone. The desktop recording path was rebuilt after it failed on my laptop and has since been checked with a simulated microphone only; see [Voice](#voice) | `src/web/genie/voice.tsx` |
+| Extra: OAuth 2.1 for MCP | Done, live over HTTP | The whole flow passes against the deployed server with the official SDK client. Not yet tried from inside Claude, ChatGPT, Cursor or VS Code themselves | `src/services/oauth.ts` |
+
+Known limits, so nobody has to find them:
+
+- **The model is on a free tier.** Replies are sometimes slow and occasionally Genie asks you to try again in a minute. See [The free tier, honestly](#the-free-tier-honestly).
+- **The eval numbers are one run.** I haven't repeated the run to report a spread.
+- **Orders are simulated.** There are no real restaurants, riders or payments. The kitchen's clock runs ten times faster than real time so a delivery can be watched in a few minutes.
+- **Not built:** payments, real maps and routing, push notifications outside the open page, languages other than English and Hindi.
 
 ## Run it yourself
 
@@ -472,6 +505,36 @@ The tests run against real Postgres in memory, so there's nothing to set up and 
 - the eval graders themselves.
 
 GitHub Actions runs formatting, lint, typecheck, the tests and a production build on every push ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). It needs no secrets.
+
+## AI usage log
+
+I built this with an AI coding agent. I'd rather say exactly how than leave it vague.
+
+**The tool.** Claude Code, Anthropic's coding agent, running in my terminal with access to this repository and, for checking the UI, to a browser tab.
+
+**How we worked.** I gave the agent the organisers' brief and a working agreement: build in layers, stop after each one and wait for me, explain what was built and why, and keep a handover document so the work could be picked up cold. It proposed the plan of thirteen layers that the commit history follows. After each layer it stopped and waited for me, and I committed and pushed it myself. The agent never committed or pushed.
+
+**What the agent did.** The architecture and the layer plan, the source code, the tests, the eval harness and its runs, the diagrams, and these documents, which I asked it to write in my voice. Where a document says "I ran" or "I measured", the agent ran it in my project and the numbers are the real output; nothing here is a claim about a command that wasn't executed.
+
+**What I did.** I set the task and the rules it worked under (free tiers only, and say so in the docs; newest stable versions of everything; nothing private in the repo). I created and configured the Vercel project and the Neon database and their environment variables. I used the deployed app on my laptop and my phone and reported what was wrong with it. Every push is mine.
+
+| When | Layers | What the agent built | What I decided, did or caught |
+|---|---|---|---|
+| 21 Dec | 1 to 4 | Foundation and domain rules, auth and the eval token endpoint, the commerce API and simulator, the MCP server | Set the working agreement. Asked what hosting accounts it would need and whether that meant handing over credentials (it didn't). |
+| 22 Dec | 5 to 8 | Deployment setup, the Genie agent with its turn policy and confirmation gate, the web app, the evals | Created Vercel and Neon and wired them up. Ruled that everything moves to Node 22 and the newest versions. Ruled out paying for a model key, and asked for the free tier's limits to be documented. |
+| 23 Dec | 9 to 13 | Preference memory and live tracking, voice and Hindi, group orders, OAuth for MCP, then the README, ARCHITECTURE, demo script, CI and the final eval run | Reported that the microphone switched itself off at once in my browser (Brave). Asked for the docs in my own voice. |
+| 23 Dec | 14 | Microphone rebuilt to choose a real input and adapt to quiet ones; the dish illustrations | Reported that the microphone still heard nothing on my laptop, and that a food app should look more like one. |
+| 25 Dec | | Pre-submission check of the repo, its history and the live site; this log | Asked for the check against the submission list. |
+
+**Where the agent got it wrong, and how it was caught.** These are the useful part of a log like this.
+
+- **It called voice done after testing it against a stand-in.** The browser's speech recognition exists in Brave but has nothing behind it. I found that as soon as I tried it. It was rebuilt with a second engine that records and transcribes on the server.
+- **Its second voice fix still failed on my laptop.** This time the cause was outside the code: my system was handing the browser the wrong audio input. The agent found that by measuring the microphone's signal in my browser instead of guessing, and the page now copes with it. See [Voice](#voice).
+- **Genie presented a ₹184 order as "under ₹150".** The evals caught it. The budget a user types now lives in code, not in the model's memory. That's [walkthrough question 3](#3-one-eval-failure-and-what-i-changed).
+- **A prompt line made Genie refuse dish ids the user typed.** Also caught by an eval scenario, and reworded.
+- **"Yes, I am sure" didn't count as a yes.** The evals never said it, because their simulated user is scripted. It was found by typing freely into the app. It failed safe (nothing was ordered), and it's fixed and tested.
+
+**AI inside the product is a separate thing.** Genie runs on Google's Gemini models through the Vercel AI SDK, on a free-tier key. The same model transcribes voice in browsers that can't. Everything that protects the user (allergens, diet, the confirmation id, the second yes, stripping injected text) is ordinary code that no model can override; that's the point of the project. The simulated user in the evals is a state machine, not a model, and the graders are code.
 
 ## The free tier, honestly
 
