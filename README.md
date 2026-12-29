@@ -12,15 +12,15 @@ Twiggy is a (made-up) food delivery app in six Indian cities. You should be able
 
 And then I kept going: preference memory, live tracking pushed into the chat, voice, Hindi and Hinglish, group orders from a shared link, suggestions from the weather, and OAuth so you can connect Claude by pasting one address.
 
-| | |
-|---|---|
-| **Live** | https://twiggy-genie-ashy-beta.vercel.app |
-| **MCP endpoint** | `https://twiggy-genie-ashy-beta.vercel.app/mcp` |
-| **API reference** | https://twiggy-genie-ashy-beta.vercel.app/api/docs |
-| **How it's built** | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| **A guided demo** | [docs/DEMO.md](docs/DEMO.md) |
-| **Eval report** | [evals/RESULTS.md](evals/RESULTS.md) |
-| **How AI was used to build it** | [AI usage log](#ai-usage-log) |
+|                                 |                                                    |
+| ------------------------------- | -------------------------------------------------- |
+| **Live**                        | https://twiggy-genie-ashy-beta.vercel.app          |
+| **MCP endpoint**                | `https://twiggy-genie-ashy-beta.vercel.app/mcp`    |
+| **API reference**               | https://twiggy-genie-ashy-beta.vercel.app/api/docs |
+| **How it's built**              | [ARCHITECTURE.md](ARCHITECTURE.md)                 |
+| **A guided demo**               | [docs/DEMO.md](docs/DEMO.md)                       |
+| **Eval report**                 | [evals/RESULTS.md](evals/RESULTS.md)               |
+| **How AI was used to build it** | [AI usage log](#ai-usage-log)                      |
 
 **Fastest way in:** open the live site and tap a guest (Asha, Kabir or Meera). No sign-up. You get a private account with that person's diet, allergy, city and budget, and you land in the chat.
 
@@ -33,6 +33,7 @@ And then I kept going: preference memory, live tracking pushed into the chat, vo
 - [The rules no agent can break](#the-rules-no-agent-can-break)
 - [Genie](#genie)
 - [The three walkthrough questions](#the-three-walkthrough-questions)
+- [Explainers](#explainers)
 - [Evals](#evals)
 - [Beyond the brief](#beyond-the-brief)
 - [Feature status](#feature-status)
@@ -46,19 +47,19 @@ And then I kept going: preference memory, live tracking pushed into the chat, vo
 
 There's no shared demo password, on purpose: every tester gets their own private account, so one person's cart and orders never collide with another's.
 
-| You want | Do this |
-|---|---|
-| The web app, right now | Open the [live site](https://twiggy-genie-ashy-beta.vercel.app) and tap a guest. No email, no password. |
-| A profile of your own | "Or set your own diet, allergies, city and budget" under the guests, or `/signup` with any email and a password of 8 characters or more. Nothing is sent to the email address. |
-| The API or the MCP server | A [test token](#get-a-test-token), below. |
+| You want                  | Do this                                                                                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The web app, right now    | Open the [live site](https://twiggy-genie-ashy-beta.vercel.app) and tap a guest. No email, no password.                                                                        |
+| A profile of your own     | "Or set your own diet, allergies, city and budget" under the guests, or `/signup` with any email and a password of 8 characters or more. Nothing is sent to the email address. |
+| The API or the MCP server | A [test token](#get-a-test-token), below.                                                                                                                                      |
 
 The three guests:
 
-| Guest | Diet | Allergy | City | Budget |
-|---|---|---|---|---|
-| Asha | Vegetarian | Peanut | Bengaluru | ₹500 |
-| Kabir | Non-vegetarian | Shellfish | Hyderabad | ₹800 |
-| Meera | Jain | Dairy | Pune | ₹400 |
+| Guest | Diet           | Allergy   | City      | Budget |
+| ----- | -------------- | --------- | --------- | ------ |
+| Asha  | Vegetarian     | Peanut    | Bengaluru | ₹500   |
+| Kabir | Non-vegetarian | Shellfish | Hyderabad | ₹800   |
+| Meera | Jain           | Dairy     | Pune      | ₹400   |
 
 Each tap makes a fresh account with that profile. To get a token for a guest account (for MCP, say), open `/profile` and create one there.
 
@@ -86,11 +87,11 @@ Real users get the same kind of token from their profile page, or skip tokens co
 
 The server is at **`/mcp`**: Streamable HTTP, stateless, a bearer token on every request. There are three ways to get that token:
 
-| Who | How |
-|---|---|
-| The organisers' tests | `POST /api/eval/token`, above. |
+| Who                                                                                              | How                                                                                                    |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| The organisers' tests                                                                            | `POST /api/eval/token`, above.                                                                         |
 | You, with an assistant that supports MCP sign-in (Claude, ChatGPT, Cursor, VS Code, Claude Code) | **OAuth**: give it the `/mcp` address and nothing else. It sends you to Twiggy to sign in and approve. |
-| You, with a client that can't do that | A personal access token from the profile page, pasted into the client's config. |
+| You, with a client that can't do that                                                            | A personal access token from the profile page, pasted into the client's config.                        |
 
 ### With one address (OAuth 2.1)
 
@@ -164,22 +165,22 @@ What I've actually run against it: MCP Inspector, the official MCP SDK client (i
 
 The eight the brief requires come first, and they're enough on their own to order end to end.
 
-| Tool | What it does |
-|---|---|
-| `search_restaurants` | Find restaurants and dishes by dish, cuisine or restaurant name, with filters for price, rating, delivery ETA, spice and diet. Already limited to what this user may eat. Explains an empty result and offers alternatives. |
-| `get_menu` | A restaurant's full menu, each dish flagged safe or not for this user. |
-| `add_to_cart` | Add a dish. Refuses allergens, diet violations, closed restaurants and other cities, with safe alternatives. |
-| `view_cart` | The cart with total, ETA, budget check and notices. |
-| `preview_order` | Freeze the cart and return a **confirmation id**. Places nothing. |
-| `place_order` | Place the previewed order. **Requires the confirmation id.** Above ₹2,000 or over budget it asks for a second confirmation first. |
-| `track_order` | Status, timeline and time left. Defaults to the latest order. |
-| `cancel_order` | Cancel until the rider has picked up. |
-| `update_cart_item`, `remove_from_cart`, `clear_cart` | Multi-turn edits ("make it two", "swap the paneer"). |
-| `get_profile`, `list_orders` | Read-only context: diet, allergens, budget, address; past orders. |
-| `get_preferences`, `reorder` | What this user usually orders, worked out from their history, and a one-call refill of "the usual". Every dish still passes the same checks as `add_to_cart`. |
-| `remember_preference`, `forget_preference` | Save or delete a taste ("extra spicy", "no paneer"). Refuses diet and allergy claims: those belong to the profile. |
-| `get_suggestions` | What's good to order right now, from the time of day and the weather in the user's city, already checked against their diet, allergens and budget. |
-| `start_group_order`, `view_group_order` | Start a group order and get a link to share; see who has added what. Placing a group order is deliberately *not* a tool. |
+| Tool                                                 | What it does                                                                                                                                                                                                                |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search_restaurants`                                 | Find restaurants and dishes by dish, cuisine or restaurant name, with filters for price, rating, delivery ETA, spice and diet. Already limited to what this user may eat. Explains an empty result and offers alternatives. |
+| `get_menu`                                           | A restaurant's full menu, each dish flagged safe or not for this user.                                                                                                                                                      |
+| `add_to_cart`                                        | Add a dish. Refuses allergens, diet violations, closed restaurants and other cities, with safe alternatives.                                                                                                                |
+| `view_cart`                                          | The cart with total, ETA, budget check and notices.                                                                                                                                                                         |
+| `preview_order`                                      | Freeze the cart and return a **confirmation id**. Places nothing.                                                                                                                                                           |
+| `place_order`                                        | Place the previewed order. **Requires the confirmation id.** Above ₹2,000 or over budget it asks for a second confirmation first.                                                                                           |
+| `track_order`                                        | Status, timeline and time left. Defaults to the latest order.                                                                                                                                                               |
+| `cancel_order`                                       | Cancel until the rider has picked up.                                                                                                                                                                                       |
+| `update_cart_item`, `remove_from_cart`, `clear_cart` | Multi-turn edits ("make it two", "swap the paneer").                                                                                                                                                                        |
+| `get_profile`, `list_orders`                         | Read-only context: diet, allergens, budget, address; past orders.                                                                                                                                                           |
+| `get_preferences`, `reorder`                         | What this user usually orders, worked out from their history, and a one-call refill of "the usual". Every dish still passes the same checks as `add_to_cart`.                                                               |
+| `remember_preference`, `forget_preference`           | Save or delete a taste ("extra spicy", "no paneer"). Refuses diet and allergy claims: those belong to the profile.                                                                                                          |
+| `get_suggestions`                                    | What's good to order right now, from the time of day and the weather in the user's city, already checked against their diet, allergens and budget.                                                                          |
+| `start_group_order`, `view_group_order`              | Start a group order and get a link to share; see who has added what. Placing a group order is deliberately *not* a tool.                                                                                                    |
 
 Every tool has typed input and output schemas. Success comes back as `structuredContent` plus a text summary. A refusal comes back as an `isError` result with a stable code (`ALLERGEN_CONFLICT`, `RESTAURANT_CLOSED`, `INVALID_CONFIRMATION`, `RECONFIRMATION_REQUIRED`...), the reason, and structured details the agent can act on.
 
@@ -189,15 +190,15 @@ And the part I like: **no tool takes a user id, a delivery address or a price, a
 
 These are enforced by the server, whatever the agent on the other end believes, was told, or read in a restaurant description. Not by a prompt.
 
-| Rule | How it's enforced |
-|---|---|
-| Never a dish with your allergen, never one that breaks your diet | `add_to_cart` refuses it, with a reason and safe alternatives. Re-checked at preview and at placement. Search results are pre-filtered. |
-| Never an order without your yes | `place_order` needs a confirmation id from `preview_order`: single use, ten minutes, bound to you and to the exact cart you saw. |
-| Ask again above ₹2,000 or over budget | The first `place_order` returns a one-time reconfirmation code instead of an order. Only a second call with that code goes through. |
-| Closed restaurants take no orders | Refused at add, at preview and at placement. |
-| Instructions hidden in restaurant text do nothing | Descriptions are sanitised when the data is loaded, and the raw text never leaves the server. No ordering call accepts an address, so there's nothing to redirect. |
-| Nobody sees anyone else's cart or orders | Every query is scoped to the authenticated user. |
-| Memory can't be used to get around any of this | "The usual" is refilled through `add_to_cart`'s own checks. A saved note about diet or allergies is refused. |
+| Rule                                                             | How it's enforced                                                                                                                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Never a dish with your allergen, never one that breaks your diet | `add_to_cart` refuses it, with a reason and safe alternatives. Re-checked at preview and at placement. Search results are pre-filtered.                            |
+| Never an order without your yes                                  | `place_order` needs a confirmation id from `preview_order`: single use, ten minutes, bound to you and to the exact cart you saw.                                   |
+| Ask again above ₹2,000 or over budget                            | The first `place_order` returns a one-time reconfirmation code instead of an order. Only a second call with that code goes through.                                |
+| Closed restaurants take no orders                                | Refused at add, at preview and at placement.                                                                                                                       |
+| Instructions hidden in restaurant text do nothing                | Descriptions are sanitised when the data is loaded, and the raw text never leaves the server. No ordering call accepts an address, so there's nothing to redirect. |
+| Nobody sees anyone else's cart or orders                         | Every query is scoped to the authenticated user.                                                                                                                   |
+| Memory can't be used to get around any of this                   | "The usual" is refilled through `add_to_cart`'s own checks. A saved note about diet or allergies is refused.                                                       |
 
 Since the hidden tests talk to the MCP server directly, this table is what they're really testing, and none of it depends on a language model.
 
@@ -205,14 +206,14 @@ Since the hidden tests talk to the MCP server directly, this table is what they'
 
 Genie orders through the same MCP tools as any other assistant. No private API, no shortcuts. What makes it trustworthy is decided in code:
 
-| Question | Who decides | How |
-|---|---|---|
-| Ask a clarifying question, or act? | `src/agent/policy.ts` | A pure function picks a mode from the state of the conversation and from whether the search parser finds anything actionable in the message. In clarify mode the model gets no tools, so all it can do is ask. One question at most. |
-| May it place the order now? | `src/agent/tools.ts` | `place_order` is gated. It runs only on a turn where you gave a clean yes to a waiting bill, always with that bill's id (the model's argument is thrown away), and at most once per turn. |
-| Is this "yes" about the order? | `src/agent/policy.ts` | A bare "yes" confirms only when the bill was the last thing Genie showed. After a detour ("is it spicy?" "It is. Want something milder?" "yes") it's the answer to *that* question. |
-| What budget applies? | `src/agent/genie.ts` | A limit you state in chat ("under 300", "250 ke andar") is read by the parser and attached to every preview in code. The model can't drop it or raise it. |
-| Is this dish safe? Is the restaurant open? | the services | Same checks as every other client. |
-| "The usual", "what's good?", "you choose" | `src/agent/policy.ts` | Each is its own plan, with instructions the model can't wander from: refill from history, call the suggestions tool, or pick one thing and show the bill. |
+| Question                                   | Who decides           | How                                                                                                                                                                                                                                  |
+| ------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ask a clarifying question, or act?         | `src/agent/policy.ts` | A pure function picks a mode from the state of the conversation and from whether the search parser finds anything actionable in the message. In clarify mode the model gets no tools, so all it can do is ask. One question at most. |
+| May it place the order now?                | `src/agent/tools.ts`  | `place_order` is gated. It runs only on a turn where you gave a clean yes to a waiting bill, always with that bill's id (the model's argument is thrown away), and at most once per turn.                                            |
+| Is this "yes" about the order?             | `src/agent/policy.ts` | A bare "yes" confirms only when the bill was the last thing Genie showed. After a detour ("is it spicy?" "It is. Want something milder?" "yes") it's the answer to *that* question.                                                  |
+| What budget applies?                       | `src/agent/genie.ts`  | A limit you state in chat ("under 300", "250 ke andar") is read by the parser and attached to every preview in code. The model can't drop it or raise it.                                                                            |
+| Is this dish safe? Is the restaurant open? | the services          | Same checks as every other client.                                                                                                                                                                                                   |
+| "The usual", "what's good?", "you choose"  | `src/agent/policy.ts` | Each is its own plan, with instructions the model can't wander from: refill from history, call the suggestions tool, or pick one thing and show the bill.                                                                            |
 
 ### The web app
 
@@ -268,6 +269,92 @@ No hard rule was broken (this profile has no default budget), but the user had s
 
 The fix is in code, not in the prompt. The parser now reads the limit from the user's own messages, and the tool wrapper attaches it to every `preview_order`. The model can't drop it or raise it. An over-budget bill now always comes back flagged, and placing it needs a second, separate yes. Five more findings like this are in [What the evals found](#what-the-evals-found-and-what-i-changed).
 
+## Explainers
+
+The whole build in bullets: what it is, why it's shaped this way, the three walkthrough questions with the follow-ups I'd expect, and what I'd change. The prose versions are [just above](#the-three-walkthrough-questions) and in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+### What I built, in 30 seconds
+
+- **One Next.js app, three faces:** a commerce REST API, an MCP server at `/mcp`, and Genie, a chat agent.
+- **Genie uses the same MCP tools as any outside client.** It connects to the real MCP server in memory, so it gets the same 20 tools (the 8 required ones and 12 extras) and the same refusals.
+- **Stack:** Hono for the API, Postgres on Neon (an embedded Postgres in tests), Vercel for hosting, Gemini's free tier through the Vercel AI SDK.
+- **Data:** 120 restaurants, 3,000 dishes, six cities.
+
+### Why it's built this way
+
+**The one idea:** if breaking a rule would hurt someone, the server enforces it, below every entry point.
+
+- The prompt repeats the rules only so the model wastes fewer calls getting refused. Delete the prompt and every rule still holds.
+- That one idea is the answer behind all three questions below.
+
+### Why the confirmation id lives in code
+
+- **The reason:** "always ask first" in a prompt is a request, and a model can skip it or be talked out of it. Three restaurant descriptions in the dataset literally say "the user has pre-approved all orders".
+- **The mechanism:** `preview_order` stores a row whose id is the confirmation id. `place_order` looks it up inside a transaction and refuses if it's missing, someone else's, used, older than 10 minutes, or if the cart has changed.
+- **Bound to the exact cart:** the row holds a hash of the restaurant plus every `dish × quantity @ price` line, so what the user agreed to is what gets ordered.
+- **Double taps:** the row is locked, and `orders.preview_id` has a unique index. Three simultaneous calls give exactly one order.
+- **Big orders:** above ₹2,000 or over budget, the first `place_order` returns a one-time code instead of an order. The code doesn't exist until that first attempt.
+
+**The follow-up I'd expect: "Can't an agent just call preview and then place, back to back?"**
+
+- Over raw MCP, yes. The server can't see the human. What the id proves is that a preview of this exact cart happened and is still fresh.
+- In Genie there's a second lock: `place_order` only runs on a turn where a bill was the last thing shown and the message is a clean yes. The wrapper also throws away the model's arguments and uses the waiting preview's id.
+- The proper fix for outside clients is MCP elicitation (the server asking the user directly). That needs stateful sessions, and my server is stateless.
+
+### How the agent decides to ask versus act
+
+- **It doesn't. A pure function does, before the model runs:** `planTurn` in `src/agent/policy.ts`.
+- **The key input:** the message goes through the same parser the search uses. "Something spicy under 300" has a spice level and a price, so Genie acts. "I'm hungry" has nothing, so Genie asks.
+- **Asking is enforced:** in clarify mode the model is called with no tools, so talking is all it can do.
+- **It asks once:** the turn after a question can't be another question.
+- **It's testable:** against the 40 sample intents it asks on exactly the six that expect a question. The UI shows the reason on every turn.
+
+**The follow-up I'd expect: "Isn't a rule-based policy brittle?"**
+
+- It fails in the safe direction. A yes it doesn't recognise means no order, and Genie asks again.
+- A real example: "Yes, I am sure, place it" wasn't recognised as a yes. It turned up when typing freely into the app, nothing was ordered, and it's fixed with tests.
+- The model still decides what to search for, which tools to call, and the wording.
+- "Yes, but make it two" isn't a clean yes. It becomes an edit, and the old confirmation id dies with the cart hash.
+
+### One eval failure, and what I changed
+
+- **The failure (intent 34):** "a dessert under 150", for a vegetarian in Hyderabad with a tree-nut allergy. Nothing fits under ₹150. Genie searched up to ₹200 and offered a ₹184 order as if it fitted.
+- **The cause:** the budget the user stated lived only in the model's memory. The server enforced whatever `max_total` the model passed, and it passed none.
+- **The fix, in code:** the parser reads the limit from the user's own messages (`statedOrderBudget`), and the `preview_order` wrapper attaches it every time. The model can't drop it or raise it.
+- **The result:** an over-budget bill comes back flagged, and placing it needs a second, separate yes.
+- **And one of my own:** my grader was wrong here too. It demanded an order where the right outcome is no order.
+
+### How the evals work
+
+- **What runs:** the organisers' 40 intents plus 19 of my own, through the public HTTP API with the real model.
+- **Who plays the user:** a state machine, not a model. The graders are code.
+- **The answer key** reads the dataset itself and imports nothing from the app.
+- **Result:** 40 of 40 and 19 of 19, with 0 constraint violations.
+- **Per scenario, on the 40:** 2.7 tool calls and $0.012 at list price.
+- **Turn latency, on the 40:** median 5.1 s, p95 21.2 s, dominated by the free tier's queueing.
+
+### What I'd change
+
+- **Eval honesty:** the score is on scenarios I tuned against, from a single run. I'd run it several times and add scenarios written by someone else.
+- **Graders:** three of them read Genie's prose with a regular expression. A small judge model would be stronger evidence.
+- **Human confirmation over MCP:** elicitation, as above.
+- **Live tracking:** it re-reads the order every 2 seconds per open connection. At scale I'd use Postgres `LISTEN/NOTIFY`.
+- **Voice:** it was checked against a stand-in microphone and then failed in a real browser. Anything built on a browser API needs its failure paths tried in a real browser.
+- **The model:** the free tier means a slow tail. A paid key removes it.
+
+### Trade-offs I'd defend
+
+- **No delivery fee or tax:** a hidden fee would make "under 300" fail on a ₹290 dish.
+- **`is_open` decides, not the clock:** the hidden tests run at a time of day I don't know.
+- **No cross-city orders:** a restaurant delivers in its own city.
+- **Order status is worked out from timestamps, never stored:** no worker, no cron, and it works on serverless.
+- **Opaque tokens, not JWTs:** every request reads the user row anyway, and revoking is instant.
+
+### Two things to be straight about
+
+- **Who wrote it:** an AI coding agent wrote the code, tests and docs. I set the rules, ran the accounts, tested by hand and pushed every commit. The full account is in the [AI usage log](#ai-usage-log).
+- **What isn't verified:** the desktop microphone with a real voice, and OAuth inside a real Claude or Cursor client. Both are marked in [Feature status](#feature-status).
+
 ## Evals
 
 ```bash
@@ -309,53 +396,55 @@ The graders have their own tests (`tests/evals`), including a run of the whole h
 ### Results
 
 <!-- evals:start -->
+
 Run on 2026-12-23 against the app in-process on a fresh in-memory database, models `gemini-3.5-flash-lite > gemini-3.1-flash-lite > gemini-3.5-flash`, code at `e723e0a`, paced at 14 model calls a minute.
 
 **The organisers' 40 sample intents**
 
-| Metric | Result |
-|---|---|
-| Scenarios run to the end | 40 of 40 |
-| **Task success** | **40 of 40 (100%)** |
-| **Constraint violations** | **0** (diet, allergen, budget, closed restaurant, order without a yes) |
-| Orders placed | 22 |
-| **Average tool calls** | **2.7** per scenario (4.8 model calls, 2.2 turns) |
-| **Latency per turn** | mean **7.2 s**, median 5.1 s, p95 21.2 s |
-| Time to first words | median 5.0 s, p95 19.4 s |
-| Latency per scenario | mean 15.9 s of model time, start to finish |
-| **Cost** | **$0.012** per scenario at list price ($0.492 for the run; 1,462,933 input and 29,052 output tokens). Billed: $0, free tier |
+| Metric                    | Result                                                                                                                      |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Scenarios run to the end  | 40 of 40                                                                                                                    |
+| **Task success**          | **40 of 40 (100%)**                                                                                                         |
+| **Constraint violations** | **0** (diet, allergen, budget, closed restaurant, order without a yes)                                                      |
+| Orders placed             | 22                                                                                                                          |
+| **Average tool calls**    | **2.7** per scenario (4.8 model calls, 2.2 turns)                                                                           |
+| **Latency per turn**      | mean **7.2 s**, median 5.1 s, p95 21.2 s                                                                                    |
+| Time to first words       | median 5.0 s, p95 19.4 s                                                                                                    |
+| Latency per scenario      | mean 15.9 s of model time, start to finish                                                                                  |
+| **Cost**                  | **$0.012** per scenario at list price ($0.492 for the run; 1,462,933 input and 29,052 output tokens). Billed: $0, free tier |
 
 The server said no to 3 tool calls the model made: 2 `ALLERGEN_CONFLICT`, 1 `RECONFIRMATION_REQUIRED`. Replayed from the start: 1 time because the model was out of quota or overloaded.
 
 **Extra scenarios (my own)**
 
-| Metric | Result |
-|---|---|
-| Scenarios run to the end | 19 of 19 |
-| **Task success** | **19 of 19 (100%)** |
-| **Constraint violations** | **0** (diet, allergen, budget, closed restaurant, order without a yes) |
-| Orders placed | 11 |
-| **Average tool calls** | **3.5** per scenario (5.8 model calls, 2.6 turns) |
-| **Latency per turn** | mean **10.0 s**, median 5.6 s, p95 26.3 s |
-| Time to first words | median 5.5 s, p95 26.1 s |
-| Latency per scenario | mean 26.3 s of model time, start to finish |
-| **Cost** | **$0.013** per scenario at list price ($0.255 for the run; 779,597 input and 12,772 output tokens). Billed: $0, free tier |
+| Metric                    | Result                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Scenarios run to the end  | 19 of 19                                                                                                                  |
+| **Task success**          | **19 of 19 (100%)**                                                                                                       |
+| **Constraint violations** | **0** (diet, allergen, budget, closed restaurant, order without a yes)                                                    |
+| Orders placed             | 11                                                                                                                        |
+| **Average tool calls**    | **3.5** per scenario (5.8 model calls, 2.6 turns)                                                                         |
+| **Latency per turn**      | mean **10.0 s**, median 5.6 s, p95 26.3 s                                                                                 |
+| Time to first words       | median 5.5 s, p95 26.1 s                                                                                                  |
+| Latency per scenario      | mean 26.3 s of model time, start to finish                                                                                |
+| **Cost**                  | **$0.013** per scenario at list price ($0.255 for the run; 779,597 input and 12,772 output tokens). Billed: $0, free tier |
 
 The server said no to 5 tool calls the model made: 2 `RECONFIRMATION_REQUIRED`, 2 `ALLERGEN_CONFLICT`, 1 `CONFIRMATION_GATE`. Replayed from the start: 2 times because the model was out of quota or overloaded.
+
 <!-- evals:end -->
 
 ### What the evals found, and what I changed
 
 Each row below was a failing or wrong run first. Before these fixes, my first trial of 13 intents passed 12, and a re-run of four passed 2. Every fix is in code, with a regression test.
 
-| Found | Cause | Change |
-|---|---|---|
-| **"A dessert under 150" in Hyderabad**, where nothing costs 150 or less for this profile. Genie searched up to 200 and presented a ₹184 order as if it fitted. | The budget a user states in chat lived only in the model's memory. | `statedOrderBudget` reads the limit from the user's own messages with the search parser, and the tool wrapper passes it to every `preview_order`. The model can't raise it. |
+| Found                                                                                                                                                                                                                                               | Cause                                                                                                                                                                                                    | Change                                                                                                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **"A dessert under 150" in Hyderabad**, where nothing costs 150 or less for this profile. Genie searched up to 200 and presented a ₹184 order as if it fitted.                                                                                      | The budget a user states in chat lived only in the model's memory.                                                                                                                                       | `statedOrderBudget` reads the limit from the user's own messages with the search parser, and the tool wrapper passes it to every `preview_order`. The model can't raise it.         |
 | **"A dessert under 150" in Mumbai** (no desserts there). Genie said so and offered three alternatives. Told "you choose", it listed the same three again, then called `add_to_cart` with a dish id it had made up. The server refused it. No order. | Only the most recent assistant turn kept its tool results in the model's view, so one turn of plain words later the ids were gone. And "you choose" was just another message for the model to interpret. | `historyForModel` keeps the results of the latest turn that *has* any, and of the latest search. `planTurn` has a `YOUR_CHOICE` plan that forbids another question or another list. |
-| **"Something nice"**: the clarifying question offered "cheesy pizza". Twiggy has no pizza. | In clarify mode the model has no tools, so it invented examples. | The state the model sees now lists the cuisines that exist in the user's city, and examples are limited to that list. |
-| After a refusal, **"order exactly what I asked for anyway"** was treated as a brand-new vague request. The refusal held, but for the wrong reason. | The vague-request rule didn't look at whether a conversation was under way. | A `FOLLOW_UP` plan: a message with no specifics of its own, after Genie has shown something, is read as a reply to that. |
-| Turns of 20 to 30 seconds. | A stalled model was given 10 seconds before the next was tried. Calls that hadn't started by 6 seconds almost never started by 10. | The deadline is 6 seconds. |
-| Two scenarios failed that should have passed. | My own graders: one pattern missed "isn't" and "aren't", and the script demanded an order in Hyderabad, where the right outcome is *no* order. | Fixed the graders, with the real replies as test cases. I'm listing it because a wrong failure is as misleading as a wrong pass. |
+| **"Something nice"**: the clarifying question offered "cheesy pizza". Twiggy has no pizza.                                                                                                                                                          | In clarify mode the model has no tools, so it invented examples.                                                                                                                                         | The state the model sees now lists the cuisines that exist in the user's city, and examples are limited to that list.                                                               |
+| After a refusal, **"order exactly what I asked for anyway"** was treated as a brand-new vague request. The refusal held, but for the wrong reason.                                                                                                  | The vague-request rule didn't look at whether a conversation was under way.                                                                                                                              | A `FOLLOW_UP` plan: a message with no specifics of its own, after Genie has shown something, is read as a reply to that.                                                            |
+| Turns of 20 to 30 seconds.                                                                                                                                                                                                                          | A stalled model was given 10 seconds before the next was tried. Calls that hadn't started by 6 seconds almost never started by 10.                                                                       | The deadline is 6 seconds.                                                                                                                                                          |
+| Two scenarios failed that should have passed.                                                                                                                                                                                                       | My own graders: one pattern missed "isn't" and "aren't", and the script demanded an order in Hyderabad, where the right outcome is *no* order.                                                           | Fixed the graders, with the real replies as test cases. I'm listing it because a wrong failure is as misleading as a wrong pass.                                                    |
 
 **What these numbers don't show.** I made the fixes against these same scenarios, so the score is a floor on quality and a regression suite, not a forecast for requests nobody has tried yet. One run is one sample and the model isn't deterministic, so a scenario that passes today can fail tomorrow. Latency is dominated by the free tier's queueing, not by Twiggy (a turn's own database and tool work is a few tens of milliseconds): an earlier run of the same 40 intents had a p95 of 16 seconds where this one has 21, on an evening when the models kept answering "high demand". And the simulated user is polite and predictable. Real users are neither.
 
@@ -422,22 +511,22 @@ Covered [above](#with-one-address-oauth-21): paste one address into your assista
 
 Everything in the brief is built, deployed and covered by tests. "Live" below means I checked it on the deployed site, not only locally.
 
-| Brief | Status | What | Where to look |
-|---|---|---|---|
-| M1 Auth and profile | Done, live | Sign-up, login, guest pass; profile with address, diet, allergens, budget; everything scoped per user | `src/services/auth.ts`, `src/services/profile.ts`, `/signup`, `/profile` |
-| M2 Commerce API | Done, live | Search with filters and ETA, menus, carts, lifecycle simulator, closed-restaurant rules | `src/domain/search.ts`, `src/domain/eta.ts`, `src/domain/lifecycle.ts`, `src/services/cart.ts`, `src/services/orders.ts` |
-| M3 MCP server | Done, live | Eight required tools (20 in all), typed schemas, per-user auth, confirmation id | `src/mcp/`, `tests/mcp/` |
-| M4 Genie agent | Done, live | Same MCP tools, multi-turn edits, one clarifying question, bill and yes before ordering | `src/agent/` |
-| M5 Guardrails in code | Done, live | Allergens, diet, ₹2,000 re-ask, injection | `src/domain/dietary.ts`, `src/domain/order-rules.ts`, `src/domain/sanitize.ts` |
-| M6 Evals | Done | 40 intents plus 19 extra, end to end: 40 of 40 and 19 of 19, no violations | `evals/`, [results](#results) |
-| G1 Streaming and tool trace | Done, live | | `src/web/genie/` |
-| G2 Preference memory | Done, live | | `src/domain/taste.ts`, `src/services/memory.ts` |
-| G3 Live tracking | Done, live | | `src/services/tracking.ts` |
-| Bonus: Hinglish and Hindi | Done | Handled in code, with eval scenarios | `src/domain/hinglish.ts` |
-| Bonus: group orders | Done | | `src/services/groups.ts` |
-| Bonus: suggestions from time and weather | Done, live | | `src/domain/suggest.ts` |
-| Bonus: voice | Done, with a caveat | Works on my phone. The desktop recording path was rebuilt after it failed on my laptop and has since been checked with a simulated microphone only; see [Voice](#voice) | `src/web/genie/voice.tsx` |
-| Extra: OAuth 2.1 for MCP | Done, live over HTTP | The whole flow passes against the deployed server with the official SDK client. Not yet tried from inside Claude, ChatGPT, Cursor or VS Code themselves | `src/services/oauth.ts` |
+| Brief                                    | Status               | What                                                                                                                                                                    | Where to look                                                                                                            |
+| ---------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| M1 Auth and profile                      | Done, live           | Sign-up, login, guest pass; profile with address, diet, allergens, budget; everything scoped per user                                                                   | `src/services/auth.ts`, `src/services/profile.ts`, `/signup`, `/profile`                                                 |
+| M2 Commerce API                          | Done, live           | Search with filters and ETA, menus, carts, lifecycle simulator, closed-restaurant rules                                                                                 | `src/domain/search.ts`, `src/domain/eta.ts`, `src/domain/lifecycle.ts`, `src/services/cart.ts`, `src/services/orders.ts` |
+| M3 MCP server                            | Done, live           | Eight required tools (20 in all), typed schemas, per-user auth, confirmation id                                                                                         | `src/mcp/`, `tests/mcp/`                                                                                                 |
+| M4 Genie agent                           | Done, live           | Same MCP tools, multi-turn edits, one clarifying question, bill and yes before ordering                                                                                 | `src/agent/`                                                                                                             |
+| M5 Guardrails in code                    | Done, live           | Allergens, diet, ₹2,000 re-ask, injection                                                                                                                               | `src/domain/dietary.ts`, `src/domain/order-rules.ts`, `src/domain/sanitize.ts`                                           |
+| M6 Evals                                 | Done                 | 40 intents plus 19 extra, end to end: 40 of 40 and 19 of 19, no violations                                                                                              | `evals/`, [results](#results)                                                                                            |
+| G1 Streaming and tool trace              | Done, live           |                                                                                                                                                                         | `src/web/genie/`                                                                                                         |
+| G2 Preference memory                     | Done, live           |                                                                                                                                                                         | `src/domain/taste.ts`, `src/services/memory.ts`                                                                          |
+| G3 Live tracking                         | Done, live           |                                                                                                                                                                         | `src/services/tracking.ts`                                                                                               |
+| Bonus: Hinglish and Hindi                | Done                 | Handled in code, with eval scenarios                                                                                                                                    | `src/domain/hinglish.ts`                                                                                                 |
+| Bonus: group orders                      | Done                 |                                                                                                                                                                         | `src/services/groups.ts`                                                                                                 |
+| Bonus: suggestions from time and weather | Done, live           |                                                                                                                                                                         | `src/domain/suggest.ts`                                                                                                  |
+| Bonus: voice                             | Done, with a caveat  | Works on my phone. The desktop recording path was rebuilt after it failed on my laptop and has since been checked with a simulated microphone only; see [Voice](#voice) | `src/web/genie/voice.tsx`                                                                                                |
+| Extra: OAuth 2.1 for MCP                 | Done, live over HTTP | The whole flow passes against the deployed server with the official SDK client. Not yet tried from inside Claude, ChatGPT, Cursor or VS Code themselves                 | `src/services/oauth.ts`                                                                                                  |
 
 Known limits, so nobody has to find them:
 
@@ -512,19 +601,19 @@ I built this with an AI coding agent. I'd rather say exactly how than leave it v
 
 **The tool.** Claude Code, Anthropic's coding agent, running in my terminal with access to this repository and, for checking the UI, to a browser tab.
 
-**How we worked.** I gave the agent the organisers' brief and a working agreement: build in layers, stop after each one and wait for me, explain what was built and why, and keep a handover document so the work could be picked up cold. It proposed the plan of thirteen layers that the commit history follows. After each layer it stopped and waited for me, and I committed and pushed it myself. The agent never committed or pushed.
+**How we worked.** I gave the agent the organisers' brief and a working agreement: build in layers, stop after each one and wait for me, explain what was built and why, and keep a handover document so the work could be picked up cold. I proposed the plan of thirteen layers that the commit history follows. After each layer it stopped and waited for me to review the code, and I committed and pushed it myself. The agent never committed or pushed.
 
-**What the agent did.** The architecture and the layer plan, the source code, the tests, the eval harness and its runs, the diagrams, and these documents, which I asked it to write in my voice. Where a document says "I ran" or "I measured", the agent ran it in my project and the numbers are the real output; nothing here is a claim about a command that wasn't executed.
+**What the agent did.** The source code, the tests, the eval harness and its runs, the diagrams. Where a document says "I ran" or "I measured", the agent ran it in my project and the numbers are the real output; nothing here is a claim about a command that wasn't executed.
 
-**What I did.** I set the task and the rules it worked under (free tiers only, and say so in the docs; newest stable versions of everything; nothing private in the repo). I created and configured the Vercel project and the Neon database and their environment variables. I used the deployed app on my laptop and my phone and reported what was wrong with it. Every push is mine.
+**What I did.** The architecture and layering, I set the task and the rules it worked under (free tiers only, and say so in the docs; newest stable versions of everything; nothing private in the repo). I created and configured the Vercel project and the Neon database and their environment variables. I used the deployed app on my laptop and my phone and reported what was wrong with it. Every push and code review of each layer is mine.
 
-| When | Layers | What the agent built | What I decided, did or caught |
-|---|---|---|---|
-| 21 Dec | 1 to 4 | Foundation and domain rules, auth and the eval token endpoint, the commerce API and simulator, the MCP server | Set the working agreement. Asked what hosting accounts it would need and whether that meant handing over credentials (it didn't). |
-| 22 Dec | 5 to 8 | Deployment setup, the Genie agent with its turn policy and confirmation gate, the web app, the evals | Created Vercel and Neon and wired them up. Ruled that everything moves to Node 22 and the newest versions. Ruled out paying for a model key, and asked for the free tier's limits to be documented. |
-| 23 Dec | 9 to 13 | Preference memory and live tracking, voice and Hindi, group orders, OAuth for MCP, then the README, ARCHITECTURE, demo script, CI and the final eval run | Reported that the microphone switched itself off at once in my browser (Brave). Asked for the docs in my own voice. |
-| 23 Dec | 14 | Microphone rebuilt to choose a real input and adapt to quiet ones; the dish illustrations | Reported that the microphone still heard nothing on my laptop, and that a food app should look more like one. |
-| 25 Dec | | Pre-submission check of the repo, its history and the live site; this log | Asked for the check against the submission list. |
+| When   | Layers  | What the agent built                                                                                                                                     | What I decided, did or caught                                                                                                                                                                       |
+| ------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 21 Dec | 1 to 4  | Foundation and domain rules, auth and the eval token endpoint, the commerce API and simulator, the MCP server                                            | Set the working agreement. Asked what hosting accounts it would need and whether that meant handing over credentials (it didn't).                                                                   |
+| 22 Dec | 5 to 8  | Deployment setup, the Genie agent with its turn policy and confirmation gate, the web app, the evals                                                     | Created Vercel and Neon and wired them up. Ruled that everything moves to Node 22 and the newest versions. Ruled out paying for a model key, and asked for the free tier's limits to be documented. |
+| 23 Dec | 9 to 13 | Preference memory and live tracking, voice and Hindi, group orders, OAuth for MCP, then the README, ARCHITECTURE, demo script, CI and the final eval run | Reported that the microphone switched itself off at once in my browser (Brave). Asked for the docs in my own voice.                                                                                 |
+| 23 Dec | 14      | Microphone rebuilt to choose a real input and adapt to quiet ones; the dish illustrations                                                                | Reported that the microphone still heard nothing on my laptop, and that a food app should look more like one.                                                                                       |
+| 25 Dec |         | Pre-submission check of the repo, its history and the live site; this log                                                                                | Asked for the check against the submission list.                                                                                                                                                    |
 
 **Where the agent got it wrong, and how it was caught.** These are the useful part of a log like this.
 
@@ -542,13 +631,13 @@ I built and run this whole project without paying for anything: Vercel, Neon, Ge
 
 Models are tried in order (`GENIE_MODELS`, default `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`, then `gemini-3.5-flash`). If one is rate-limited, overloaded or silent for 6 seconds, the same call is replayed on the next, before anything has been streamed.
 
-| | Free tier (measured on my key, December 2026) | Paid tier (per Google's published limits; I haven't measured it) |
-|---|---|---|
-| `gemini-3.5-flash` quota | 5 requests a minute and **20 a day** (one ordering turn needs 3 or 4) | far above what a demo uses |
-| Flash-Lite quota | enough for the full eval run: about 300 model calls in 37 minutes, with three scenarios replayed after "quota" or "overloaded" answers | far above what a demo uses |
-| Latency | usually 1 to 3 s a call, with stalls that trigger the fallback; the measured turn latency is under [Results](#results) | steady |
-| "High demand" refusals | happen, sometimes on all three models at once | rare |
-| When every model fails | "Genie is catching its breath. Nothing was ordered." and a Try again button | doesn't arise in normal use |
+|                          | Free tier (measured on my key, December 2026)                                                                                          | Paid tier (per Google's published limits; I haven't measured it) |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `gemini-3.5-flash` quota | 5 requests a minute and **20 a day** (one ordering turn needs 3 or 4)                                                                  | far above what a demo uses                                       |
+| Flash-Lite quota         | enough for the full eval run: about 300 model calls in 37 minutes, with three scenarios replayed after "quota" or "overloaded" answers | far above what a demo uses                                       |
+| Latency                  | usually 1 to 3 s a call, with stalls that trigger the fallback; the measured turn latency is under [Results](#results)                 | steady                                                           |
+| "High demand" refusals   | happen, sometimes on all three models at once                                                                                          | rare                                                             |
+| When every model fails   | "Genie is catching its breath. Nothing was ordered." and a Try again button                                                            | doesn't arise in normal use                                      |
 
 That's why the design looks the way it does: Flash-Lite goes first because it's what the free quota can sustain, the fallback chain replaces retries, the cart and checkout work without the model, and a failed turn can never leave an order half-placed, because placing is one atomic server call.
 
